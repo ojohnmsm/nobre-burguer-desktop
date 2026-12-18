@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BellOff, History, LayoutGrid, Maximize2, MessageCircle, Minimize2, Minus, PackageX, Plus, Power, Printer, RefreshCw, Settings as SettingsIcon, WifiOff, X } from 'lucide-react'
+import { BellOff, BellRing, History, LayoutGrid, Maximize2, MessageCircle, Minimize2, Minus, PackageX, Plus, Power, Printer, RefreshCw, Settings as SettingsIcon, WifiOff, X } from 'lucide-react'
 import { OrderCard } from './components/OrderCard'
 import { NovoPedido } from './components/NovoPedido'
 import { Esgotar } from './components/Esgotar'
@@ -12,11 +12,11 @@ import { CasosPanel } from './components/CasosPanel'
 import { CapivaraMark } from './components/CapivaraMark'
 import { FaixaAlertas } from './components/FaixaAlertas'
 import { ConfirmarProvider, useConfirmar } from './components/Confirmar'
-import { ehMarketplace, fmtMoney, KANBAN_COLUMNS, STATUS_LABELS, type Order, type OrderStatus } from './types'
+import { ehMarketplace, fmtMoney, KANBAN_COLUMNS, STATUS_LABELS, timeAgo, type Order, type OrderStatus } from './types'
 import { rankStatus } from './orderFlow'
 import { useBarcodeScanner } from './useBarcodeScanner'
 import { orderLabel } from './orderLabel'
-import { agoraServidor, compararFilaCozinha, definirDiferencaRelogio } from './orderTiming'
+import { agoraServidor, aguardandoHorario, ANTECEDENCIA_DA_FILA_MIN, compararFilaCozinha, definirDiferencaRelogio, inicioDaContagem } from './orderTiming'
 import type { CasoAtendente, FalhaImpressao, ResultadoImpressao, SaudeApp, ScanReadyResult, WhatsappConnectionState, WhatsappStatusConversation } from './electron-api'
 import { getEstadoAudio, loadNotificationSounds, onEstadoAudio, playCasoAlert, playDriverArrivedAlert, playMessageAlert, playOrderAlert, silenciadoAteMs, silenciarAlertas, tentarLiberarAudio } from './notification-sound'
 
@@ -163,9 +163,13 @@ function AppInterno() {
   // a reload/restart, já que a fonte de verdade não é mais o estado de uma
   // instância específica.
   // "Pendente" é o pedido que ainda espera o botão "Confirmar pedido". Um só
-  // nome para a faixa, o chip do card e o botão.
+  // nome para a faixa, o chip do card e o botão. Agendado que ainda não chegou
+  // a hora (coluna "Agendados") não conta: não é para aceitar agora, e não
+  // pode tocar o alerta de pedido parado.
   const pendentes = orders.filter(order =>
-    isOperationalOrder(order) && (order.status === 'pending' || order.status === 'paid')
+    isOperationalOrder(order)
+    && (order.status === 'pending' || order.status === 'paid')
+    && !aguardandoHorario(order, agoraBucket * BUCKET_MS)
   )
   const pendentesNaoVistos = pendentes.filter(order => !order.acknowledged_at)
 
@@ -1148,54 +1152,109 @@ function AppInterno() {
           </div>
         )}
 
-        {tab === 'kanban' && configured && (
+        {tab === 'kanban' && configured && (() => {
+          const agora = agoraBucket * BUCKET_MS
+          // Agendado esperando a hora fica na coluna "Agendados" (por horário,
+          // o mais cedo em cima); o resto segue a fila normal. "Agendados" só
+          // aparece quando tem alguém nela — mesmo comportamento do painel web.
+          const agendados = orders
+            .filter(order => (order.status === 'pending' || order.status === 'paid') && aguardandoHorario(order, agora))
+            .sort((a, b) => Date.parse(a.scheduled_for ?? '') - Date.parse(b.scheduled_for ?? ''))
+          const colunas = KANBAN_COLUMNS.filter(column => column.id !== 'agendados' || agendados.length > 0)
+          const cartao = (order: Order) => (
+            <OrderCard
+              key={order.id}
+              order={order}
+              onStatus={updateStatus}
+              onPrint={printOrder}
+              onCancelIfood={setCancelandoIfood}
+              onOpen={ackOrder}
+              agoraBucket={agoraBucket}
+              enviando={enviandoIds.has(order.id)}
+              compact
+            />
+          )
+          return (
           <div className="h-full overflow-x-auto bg-[var(--bg)] p-3">
-            {/* "Em preparo" com o dobro do peso das outras — a coluna que
-                sumiu ("Novos") virou peso extra pra ela, não um recálculo:
-                a largura das outras três não muda em relação ao layout antigo. */}
-            <div className="grid h-full min-w-[980px] grid-cols-[2fr_1fr_1fr_1fr] gap-3">
-            {KANBAN_COLUMNS.map(column => {
+            {/* "Novos e em preparo" com o dobro do peso das outras — a coluna
+                que sumiu ("Novos") virou peso extra pra ela, não um recálculo:
+                a largura das outras três não muda em relação ao layout antigo.
+                "Agendados", quando aparece, entra à esquerda com peso simples. */}
+            <div className={`grid h-full gap-3 ${agendados.length > 0
+              ? 'min-w-[1180px] grid-cols-[1fr_2fr_1fr_1fr_1fr]'
+              : 'min-w-[980px] grid-cols-[2fr_1fr_1fr_1fr]'}`}>
+            {colunas.map(column => {
               // A coluna é uma fila: pendência no topo, depois urgência
               // (vermelho → amarelo → verde), depois o mais velho. `.filter`
               // devolve array novo, então o `.sort` não mexe em `orders`.
-              const columnOrders = orders
-                .filter(order => column.statuses.includes(order.status))
-                .sort((a, b) => compararFilaCozinha(a, b, agoraBucket * BUCKET_MS))
+              const columnOrders = column.id === 'agendados'
+                ? agendados
+                : orders
+                    .filter(order => column.statuses.includes(order.status) && !aguardandoHorario(order, agora))
+                    .sort((a, b) => compararFilaCozinha(a, b, agora))
+              const ehPrep = column.id === 'prep'
+              // Na coluna de preparo, quem ainda espera o aceite fica num bloco
+              // fixo no topo — um pedido que ninguém confirmou não pode parecer
+              // já estar sendo feito.
+              const aguardandoAceite = ehPrep ? columnOrders.filter(order => order.status === 'pending' || order.status === 'paid') : []
+              const aceitos = ehPrep ? columnOrders.filter(order => order.status !== 'pending' && order.status !== 'paid') : columnOrders
+              const esperaMaisAntiga = aguardandoAceite.length > 0
+                ? Math.min(...aguardandoAceite.map(order => inicioDaContagem(order)))
+                : null
+              const esperaTexto = esperaMaisAntiga !== null ? timeAgo(new Date(esperaMaisAntiga).toISOString(), agora) : ''
+              const esperaLonga = esperaMaisAntiga !== null && agora - esperaMaisAntiga >= 5 * 60000
               return (
                 <div key={column.id} className="min-w-0 flex flex-col overflow-hidden rounded-xl border border-[var(--border)] border-t-4 bg-[var(--surface)]" style={{ borderTopColor: column.accent }}>
                   <div className="flex items-center justify-between px-3 py-2.5 flex-shrink-0">
                     <span className="font-bold text-sm text-[var(--text)]">{column.label}</span>
                     <span className="text-xs font-bold rounded-full border border-[var(--border)] bg-white min-w-5 h-5 px-1 flex items-center justify-center" style={{ color: column.accent }}>{columnOrders.length}</span>
                   </div>
+                  {column.id === 'agendados' && (
+                    <p className="px-3 pb-2 -mt-1 text-[11px] text-[var(--text-muted)]">Entram na fila {ANTECEDENCIA_DA_FILA_MIN} min antes do horário.</p>
+                  )}
                   <div className={`flex-1 overflow-y-auto border-t border-[var(--border)] bg-[var(--surface-muted)] p-2 ${
-                    // Só "Em preparo" ganha a largura extra do dobro — dois
-                    // cards por linha, cada um do MESMO tamanho de sempre
+                    // Só a coluna de preparo ganha a largura extra do dobro —
+                    // dois cards por linha, cada um do MESMO tamanho de sempre
                     // (items-start pra não esticar um card curto até a altura
                     // do vizinho mais alto na mesma linha).
-                    column.id === 'prep' ? 'grid grid-cols-2 gap-2 auto-rows-min items-start' : 'space-y-2'
+                    ehPrep ? 'grid grid-cols-2 gap-2 auto-rows-min items-start' : 'space-y-2'
                   }`}>
                     {loading && columnOrders.length === 0 && <p className="col-span-2 text-center py-8 text-xs text-[var(--text-xmuted)]">Carregando...</p>}
-                    {!loading && columnOrders.length === 0 && <p className="col-span-2 text-center py-8 px-3 text-xs text-[var(--text-muted)]">{column.id === 'prep' ? 'Nenhum pedido em preparo. Os pedidos novos entram aqui sozinhos.' : 'Nenhum pedido aqui. Eles entram nesta coluna sozinhos quando avançam de etapa.'}</p>}
-                    {columnOrders.map(order => (
-                      <OrderCard
-                        key={order.id}
-                        order={order}
-                        onStatus={updateStatus}
-                        onPrint={printOrder}
-                        onCancelIfood={setCancelandoIfood}
-                        onOpen={ackOrder}
-                        agoraBucket={agoraBucket}
-                        enviando={enviandoIds.has(order.id)}
-                        compact
-                      />
-                    ))}
+                    {!loading && columnOrders.length === 0 && <p className="col-span-2 text-center py-8 px-3 text-xs text-[var(--text-muted)]">{ehPrep ? 'Nenhum pedido novo nem em preparo. Os pedidos novos entram aqui sozinhos.' : 'Nenhum pedido aqui. Eles entram nesta coluna sozinhos quando avançam de etapa.'}</p>}
+                    {aguardandoAceite.length > 0 && (
+                      <section
+                        aria-label={`Aguardando você aceitar: ${aguardandoAceite.length}`}
+                        className="col-span-2 rounded-lg border-2 border-amber-500 bg-amber-500/10 p-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 px-0.5 pb-2">
+                          <span className="flex items-center gap-1.5 text-sm font-black text-amber-800">
+                            <BellRing size={15} className="flex-shrink-0" aria-hidden />
+                            Aguardando você aceitar
+                            <span className="min-w-5 h-5 px-1.5 rounded-full bg-amber-500 text-black text-xs font-black flex items-center justify-center">{aguardandoAceite.length}</span>
+                          </span>
+                          <span className={`text-xs font-bold tabular-nums ${esperaLonga ? 'text-[var(--danger)]' : 'text-amber-800'}`}>
+                            {esperaTexto === 'agora'
+                              ? 'chegou agora'
+                              : `${aguardandoAceite.length > 1 ? 'o mais antigo espera' : 'espera'} há ${esperaTexto}`}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 auto-rows-min items-start">
+                          {aguardandoAceite.map(cartao)}
+                        </div>
+                      </section>
+                    )}
+                    {aguardandoAceite.length > 0 && aceitos.length > 0 && (
+                      <p className="col-span-2 px-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">Em preparo · {aceitos.length}</p>
+                    )}
+                    {aceitos.map(cartao)}
                   </div>
                 </div>
               )
             })}
             </div>
           </div>
-        )}
+          )
+        })()}
       </div>
 
       {/* Avisos: erro em vermelho e mais tempo na tela, texto inteiro (quebra de
