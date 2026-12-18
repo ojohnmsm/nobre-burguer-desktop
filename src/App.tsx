@@ -1179,9 +1179,9 @@ function AppInterno() {
             {/* "Novos e em preparo" com o dobro do peso das outras — a coluna
                 que sumiu ("Novos") virou peso extra pra ela, não um recálculo:
                 a largura das outras três não muda em relação ao layout antigo.
-                "Agendados", quando aparece, entra à esquerda com peso simples. */}
+                "Agendados", quando aparece, entra logo depois dela, com peso simples. */}
             <div className={`grid h-full gap-3 ${agendados.length > 0
-              ? 'min-w-[1180px] grid-cols-[1fr_2fr_1fr_1fr_1fr]'
+              ? 'min-w-[1180px] grid-cols-[2fr_1fr_1fr_1fr_1fr]'
               : 'min-w-[980px] grid-cols-[2fr_1fr_1fr_1fr]'}`}>
             {colunas.map(column => {
               // A coluna é uma fila: pendência no topo, depois urgência
