@@ -12,6 +12,10 @@ import { ehMarketplace } from './types'
  *   ausente/zerado (fica zerado até a loja confirmar o pedido).
  * Pedido próprio: `created_at + prepTargetMinutes` (0 = sem contagem).
  * Terminal: congela; devolve o tempo total.
+ * Pedido agendado (`scheduled_for`, canal próprio): tudo acima conta a partir
+ *   de quando ele ENTRA NA FILA (`entraNaFilaEm`, o horário agendado menos
+ *   `ANTECEDENCIA_DA_FILA_MIN`), não da criação — um pedido feito hoje para
+ *   amanhã não nasce atrasado. Antes disso, sem contagem e sem cor.
  */
 
 /**
@@ -36,6 +40,47 @@ export interface TimingOrder {
   created_at: string
   updated_at: string
   external_payload?: Record<string, unknown> | null
+  /** Pedido agendado do canal próprio. Nulo/ausente = o quanto antes. */
+  scheduled_for?: string | null
+}
+
+// ── Pedido agendado na fila da cozinha ──
+// Cópia do bloco equivalente de lib/order-timing.ts do web (sincronizado em
+// 18/12/2026). As palavras (selo, comanda) ficam em agendamento.ts.
+
+/**
+ * Quanto antes do horário agendado o pedido entra na fila da cozinha — o
+ * tempo de preparar e entregar. O mesmo valor do servidor: a listagem
+ * /api/desktop/orders filtra por ele no banco.
+ */
+export const ANTECEDENCIA_DA_FILA_MIN = 45
+
+/** Instante (ms) em que o agendado entra na fila. `null` se não é agendado. */
+export function entraNaFilaEm(scheduledFor: string | null | undefined): number | null {
+  if (!scheduledFor) return null
+  const ms = Date.parse(scheduledFor)
+  return Number.isFinite(ms) ? ms - ANTECEDENCIA_DA_FILA_MIN * 60000 : null
+}
+
+const STATUS_ANTES_DA_COZINHA = ['pending', 'awaiting_payment', 'paid']
+
+/**
+ * Agendado que ainda não chegou a hora de a cozinha começar. Pedido que a
+ * equipe já começou (`preparing` em diante) não está mais esperando.
+ */
+export function aguardandoHorario(order: { status: string; scheduled_for?: string | null }, agora: number = agoraServidor()): boolean {
+  const fila = entraNaFilaEm(order.scheduled_for)
+  return fila !== null && STATUS_ANTES_DA_COZINHA.includes(order.status) && agora < fila
+}
+
+/**
+ * Desde quando o pedido conta para a cozinha: a criação, ou — no agendado —
+ * a entrada na fila, se for depois.
+ */
+export function inicioDaContagem(order: { created_at: string; scheduled_for?: string | null }): number {
+  const criado = new Date(order.created_at).getTime()
+  const fila = entraNaFilaEm(order.scheduled_for)
+  return fila !== null && fila > criado ? fila : criado
 }
 
 export interface PreparoInfo {
@@ -88,7 +133,7 @@ export function preparoInfo(
   // depois de "pronto" ela somava tempo de pronto + entrega e aparecia como
   // "atrasado" num pedido que já tinha saído.
   const emPreparo = ['pending', 'awaiting_payment', 'paid', 'preparing'].includes(order.status)
-  if (!emPreparo) {
+  if (!emPreparo || aguardandoHorario(order, agora)) {
     return { terminal: false, totalMin: null, alvoISO: null, restanteMin: null, atrasado: false }
   }
 
@@ -100,10 +145,11 @@ export function preparoInfo(
     if (alvoMs99 != null) {
       alvoISO = new Date(alvoMs99).toISOString()
     } else if (prepTargetMinutes > 0) {
-      alvoISO = new Date(new Date(order.created_at).getTime() + prepTargetMinutes * 60000).toISOString()
+      alvoISO = new Date(inicioDaContagem(order) + prepTargetMinutes * 60000).toISOString()
     }
   } else if (prepTargetMinutes > 0) {
-    alvoISO = new Date(new Date(order.created_at).getTime() + prepTargetMinutes * 60000).toISOString()
+    // Agendado: conta da entrada na fila, não da criação.
+    alvoISO = new Date(inicioDaContagem(order) + prepTargetMinutes * 60000).toISOString()
   }
 
   if (!alvoISO) {
@@ -130,7 +176,7 @@ interface UrgenciaOrder extends TimingOrder {
  *   iFood         → sempre o horário prometido (`delivery.deliveryDateTime`), o
  *                   prazo único que o pedido inteiro corre, como no Gestor.
  *   Pedido próprio → soma dos limites das etapas ATÉ a atual, a partir de
- *                   `created_at` — "devia ter saído até confirmar + preparar +
+ *                   `created_at` (no agendado, da entrada na fila) — "devia ter saído até confirmar + preparar +
  *                   aguardar minutos depois de entrar". Só depende de
  *                   `created_at`, então não escorrega com outros writes na linha.
  *
@@ -149,8 +195,11 @@ export function nivelUrgencia(order: UrgenciaOrder, agora: number = agoraServido
   // vermelho o que a cozinha já terminou e não controla — a urgência de
   // preparo para aqui.
   if (ehMarketplace(order.channel) && order.status === 'ready_to_pickup') return null
+  // Agendado esperando a hora: sem cor até entrar na fila.
+  if (aguardandoHorario(order, agora)) return null
 
-  const criadoMs = new Date(order.created_at).getTime()
+  // Agendado: conta da entrada na fila, não da criação.
+  const criadoMs = inicioDaContagem(order)
   let alvoMs: number | null = null
 
   if (order.channel === 'ifood') {
@@ -216,7 +265,7 @@ export function compararFilaCozinha(a: FilaOrder, b: FilaOrder, agora: number = 
   const urgB = nB ? PESO_URGENCIA[nB] : 3
   if (urgA !== urgB) return urgA - urgB
 
-  return new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  return inicioDaContagem(a) - inicioDaContagem(b)
 }
 
 const ICONE_VEICULO: Record<string, string> = {

@@ -1,4 +1,5 @@
 import { formatOrderQrPayload } from './barcodePayload'
+import { observacaoSemAgendamento, quandoNaComanda } from './agendamento'
 import { orderLabel, origemLabel } from '../electron/receiptFormat'
 
 /**
@@ -131,6 +132,13 @@ export function buildReceiptLines(
 
   // Número do pedido em destaque (dobro de altura).
   out.push(ln(`#${orderLabel(order as never)}`, { bold: true, double: true }))
+  // Agendado: logo abaixo do número, em letra dobrada — quem pega a comanda
+  // da impressora precisa saber de cara que o pedido é para depois.
+  const quandoAgendado = typeof order.scheduled_for === 'string' ? quandoNaComanda(order.scheduled_for) : ''
+  if (quandoAgendado) {
+    out.push(ln('AGENDADO PARA', { center: true, bold: true, double: true }))
+    out.push(ln(quandoAgendado, { center: true, bold: true, double: true }))
+  }
   if (isIfood && order.ifood_pickup_code) {
     out.push(ln(`Codigo de coleta: ${ascii(order.ifood_pickup_code)}`, { bold: true }))
   }
@@ -209,10 +217,13 @@ export function buildReceiptLines(
     out.push(ln('*** PAGO - NAO COBRAR ***', { center: true, bold: true }))
   }
   if (order.change_for_cents) out.push(ln(`Troco para: ${R(order.change_for_cents as number)}`))
-  if (order.notes) {
+  // Sem a linha "AGENDADO PARA ..." que o servidor punha na observação: o
+  // horário já saiu em destaque lá em cima.
+  const observacao = observacaoSemAgendamento(typeof order.notes === 'string' ? order.notes : null, order.scheduled_for)
+  if (observacao) {
     out.push(ln(div))
     out.push(ln('Obs:', { bold: true }))
-    for (const l of wrap(String(order.notes))) out.push(ln(l))
+    for (const l of wrap(observacao)) out.push(ln(l))
   }
   out.push(ln(div))
   out.push(ln('Obrigado!', { center: true }))

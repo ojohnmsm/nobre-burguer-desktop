@@ -1,10 +1,11 @@
 import { memo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Printer, Clock, Phone, MapPin, MessageSquare, Store, Bike, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Printer, Clock, Phone, MapPin, MessageSquare, Store, Bike, Loader2, CalendarClock } from 'lucide-react'
 import { Order, OrderStatus, STATUS_LABELS, PAYMENT_LABELS, fmtMoney, timeAgo , ehMarketplace, situacaoPagamento} from '../types'
 import { orderLabel } from '../orderLabel'
 import { useConfirmar } from './Confirmar'
 import { origemDoPedido, proximaEtapa } from '../orderFlow'
-import { horaLocal, nivelUrgencia, preparoInfo, textoEntregador, textoEntregadorCurto, textoEntrega99Food, textoEntrega99FoodCurto } from '../orderTiming'
+import { aguardandoHorario, horaLocal, inicioDaContagem, nivelUrgencia, preparoInfo, textoEntregador, textoEntregadorCurto, textoEntrega99Food, textoEntrega99FoodCurto } from '../orderTiming'
+import { observacaoSemAgendamento, rotuloCurtoAgendado } from '../agendamento'
 import canalIfood from '../assets/canais/canal-ifood.png'
 import canal99Food from '../assets/canais/canal-99food.png'
 import canalSite from '../assets/canais/canal-site.png'
@@ -92,17 +93,25 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
   const cozinhaConcluiu = isTerminal
     || (doMarketplace && (order.status === 'ready_to_pickup' || order.status === 'out_for_delivery'))
   const fim = cozinhaConcluiu ? new Date(order.updated_at).getTime() : agora
-  const ago = timeAgo(order.created_at, fim)
-  const isOld = !cozinhaConcluiu && (fim - new Date(order.created_at).getTime()) > 30 * 60000
+  // Agendado: a idade conta da entrada na fila (horário menos a antecedência),
+  // não da criação — feito à tarde para a noite, não chega "há 4h".
+  const inicio = cozinhaConcluiu ? new Date(order.created_at).getTime() : inicioDaContagem(order)
+  const ago = timeAgo(new Date(inicio).toISOString(), fim)
+  const isOld = !cozinhaConcluiu && (fim - inicio) > 30 * 60000
   const preparo = preparoInfo(order, order.prep_target_minutes ?? 0, agora)
   const urgencia = nivelUrgencia(order, agora)
   const driver = order.ifood_driver ?? null
-  const proxima = proximaEtapa(order)
+  const proxima = proximaEtapa(order, agora)
+  // Agendado esperando a hora (coluna "Agendados"): ainda não é hora de a
+  // cozinha agir, então não pisca como pendente.
+  const agendadoEsperando = aguardandoHorario(order, agora)
+  const seloAgendado = order.scheduled_for ? rotuloCurtoAgendado(order.scheduled_for, agora) : ''
+  const observacao = observacaoSemAgendamento(order.notes, order.scheduled_for)
   // Pendente de aceite — web/whatsapp sempre, e marketplace só até o aceite
   // automático ecoar de volta (99Food agora é otimista, ver
   // lib/opendelivery/transport.ts; iFood pode levar um ciclo de polling).
-  // Sem coluna própria pra isso: o destaque é o que avisa, dentro de "Em preparo".
-  const precisaAceite = order.status === 'pending' || order.status === 'paid' || order.status === 'awaiting_payment'
+  // No kanban ele fica no bloco "Aguardando você aceitar" (App.tsx).
+  const precisaAceite = !agendadoEsperando && (order.status === 'pending' || order.status === 'paid' || order.status === 'awaiting_payment')
   const isPickup = order.fulfillment_type === 'pickup'
   const pickupAddress = order.pickup_address?.trim()
   const origem = origemDoPedido(order.channel)
@@ -194,15 +203,36 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
               {orderLabel(order)}
             </span>
             {compact ? (
-              <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 flex-shrink-0 tabular-nums ${chipTempoClasse}`}>
-                <Clock size={11} />{chipTempoTexto}
-              </span>
-            ) : (
+              agendadoEsperando ? null : (
+                <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 flex-shrink-0 tabular-nums ${chipTempoClasse}`}>
+                  <Clock size={11} />{chipTempoTexto}
+                </span>
+              )
+            ) : agendadoEsperando ? null : (
               <span className={`text-xs flex items-center gap-0.5 flex-shrink-0 tabular-nums ${urgenciaTexto}`}>
                 <Clock size={11} />{cozinhaConcluiu ? `total ${ago}` : ago}
               </span>
             )}
           </div>
+          {/* Agendado: faixa própria logo abaixo do número, forte o bastante
+              para não passar batido — a cozinha precisa saber que o pedido é
+              para um horário, não "o quanto antes". */}
+          {seloAgendado && !isTerminal && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 rounded-md bg-sky-600 px-2 py-1 text-white">
+              <span className="flex items-center gap-1.5">
+                <CalendarClock size={14} className="flex-shrink-0" aria-hidden />
+                <span className="text-[11px] font-black tracking-wide">AGENDADO</span>
+              </span>
+              {/* Quebra para a linha de baixo no cartão estreito em vez de
+                  cortar a hora — a hora é o que importa aqui. */}
+              <span className="text-sm font-black tabular-nums whitespace-nowrap">{seloAgendado}</span>
+            </div>
+          )}
+          {seloAgendado && isTerminal && (
+            <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)]">
+              <CalendarClock size={11} aria-hidden /> Agendado para {seloAgendado}
+            </p>
+          )}
           {/* Linha 2: modalidade (fixa e forte — muda o que a cozinha faz),
               canal em tom discreto, etiqueta da loja quando há mais de uma, e o
               status só na visão lista (no kanban a coluna já diz a etapa). */}
@@ -296,10 +326,10 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
                   <span className="truncate">{entrega99Food}</span>
                 </p>
               )}
-              {order.notes && (
+              {observacao && (
                 <p className="text-xs text-[var(--primary)] mt-0.5 flex items-center gap-1 truncate">
                   <MessageSquare size={10} className="flex-shrink-0" />
-                  {order.notes.slice(0, 45)}{order.notes.length > 45 ? '…' : ''}
+                  {observacao.slice(0, 45)}{observacao.length > 45 ? '…' : ''}
                 </p>
               )}
             </>
@@ -428,9 +458,9 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
           </div>
 
           {/* Notes */}
-          {order.notes && (
+          {observacao && (
             <p className="text-xs bg-[var(--primary-tint)] border border-amber-500/20 rounded-lg px-2 py-1.5 text-[var(--primary-hover)]">
-              <span className="font-semibold">Obs:</span> {order.notes}
+              <span className="font-semibold">Obs:</span> {observacao}
             </p>
           )}
 

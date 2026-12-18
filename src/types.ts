@@ -86,6 +86,13 @@ export interface Order {
   ready_target_minutes?: number
   /** Nome da loja, carimbado na listagem — para a comanda impressa. */
   store_name?: string | null
+  /**
+   * Pedido agendado do canal próprio: quando o cliente quer RECEBER (entrega)
+   * ou RETIRAR. Nulo = o quanto antes. Ausente em servidor sem a migration do
+   * agendamento. A fila e a contagem de atraso usam a entrada na fila
+   * (orderTiming.ts#inicioDaContagem), não a criação.
+   */
+  scheduled_for?: string | null
   acknowledged_at: string | null
   created_at: string
   updated_at: string

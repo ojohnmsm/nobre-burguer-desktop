@@ -1,5 +1,6 @@
 import type { OrderStatus } from './types'
 import { canal, type TomCanal } from './canais'
+import { aguardandoHorario } from './orderTiming'
 
 /**
  * O fluxo do pedido na cozinha, num lugar só — cópia de `lib/order-flow.ts` do
@@ -18,6 +19,8 @@ export interface FlowOrder {
   delivery_type?: unknown
   /** O web lê `delivery_type` daqui; o card passa o pedido inteiro, então aceitamos os dois. */
   external_payload?: Record<string, unknown> | null
+  /** Pedido agendado do canal próprio (agendamento.ts / orderTiming.ts). */
+  scheduled_for?: string | null
 }
 
 /**
@@ -45,7 +48,7 @@ export interface ProximaEtapa {
  * Ciente da modalidade: retirada pula "saiu para entrega" — o cliente busca no
  * balcão, então de "pronto" vai direto para "entregue".
  */
-export function proximaEtapa(order: FlowOrder): ProximaEtapa | null {
+export function proximaEtapa(order: FlowOrder, agora?: number): ProximaEtapa | null {
   const isIfood = order.channel === 'ifood'
   const is99Food = order.channel === '99food'
   const isRetirada = order.fulfillment_type === 'pickup'
@@ -58,7 +61,11 @@ export function proximaEtapa(order: FlowOrder): ProximaEtapa | null {
     case 'pending':
     case 'awaiting_payment':
     case 'paid':
-      proxima = { status: 'preparing', label: 'Confirmar pedido' }
+      // Agendado antes da hora: o botão diz que vai começar ANTES do
+      // combinado — a cozinha pode, mas sabendo. Mesmo status seguinte.
+      proxima = aguardandoHorario(order, agora)
+        ? { status: 'preparing', label: 'Começar agora (agendado)' }
+        : { status: 'preparing', label: 'Confirmar pedido' }
       break
     case 'preparing':
       proxima = { status: 'ready_to_pickup', label: 'Marcar como pronto' }
