@@ -7,6 +7,7 @@ import { WhatsappPanel } from './components/WhatsappPanel'
 import { CancelIfoodDialog } from './components/CancelIfoodDialog'
 import { StorePausePanel } from './components/StorePausePanel'
 import { DisputasPanel } from './components/DisputasPanel'
+import { CasosPanel } from './components/CasosPanel'
 import { CapivaraMark } from './components/CapivaraMark'
 import { FaixaAlertas } from './components/FaixaAlertas'
 import { ConfirmarProvider, useConfirmar } from './components/Confirmar'
@@ -15,8 +16,8 @@ import { rankStatus } from './orderFlow'
 import { useBarcodeScanner } from './useBarcodeScanner'
 import { orderLabel } from './orderLabel'
 import { agoraServidor, compararFilaCozinha, definirDiferencaRelogio } from './orderTiming'
-import type { FalhaImpressao, ResultadoImpressao, SaudeApp, ScanReadyResult, WhatsappConnectionState, WhatsappStatusConversation } from './electron-api'
-import { getEstadoAudio, loadNotificationSounds, onEstadoAudio, playDriverArrivedAlert, playMessageAlert, playOrderAlert, silenciadoAteMs, silenciarAlertas, tentarLiberarAudio } from './notification-sound'
+import type { CasoAtendente, FalhaImpressao, ResultadoImpressao, SaudeApp, ScanReadyResult, WhatsappConnectionState, WhatsappStatusConversation } from './electron-api'
+import { getEstadoAudio, loadNotificationSounds, onEstadoAudio, playCasoAlert, playDriverArrivedAlert, playMessageAlert, playOrderAlert, silenciadoAteMs, silenciarAlertas, tentarLiberarAudio } from './notification-sound'
 
 type Tab = 'kanban' | 'novo-pedido' | 'historico' | 'whatsapp' | 'settings'
 const ALL_STATUSES: OrderStatus[] = [
@@ -485,7 +486,60 @@ function AppInterno() {
   const [connectionStates, setConnectionStates] = useState<WhatsappConnectionState[]>([])
   const [openConversation, setOpenConversation] = useState<WhatsappStatusConversation | null>(null)
 
+  // ── Cartões de um toque do atendente (degrau 3) ──
+  // Mesmo ciclo de 10 s dos pedidos. A conversa que tem cartão não toca o
+  // alerta de "cliente esperando atendente": quem decide é o cartão, com o som
+  // discreto dele, e as duas coisas tocando juntas seriam o mesmo caso duas vezes.
+  const [casos, setCasos] = useState<CasoAtendente[]>([])
+  const conversasComCartao = new Set(casos.map(caso => caso.conversationId))
+
+  const loadCasos = useCallback(async () => {
+    try {
+      const data = await window.api.getCasos()
+      setCasos(data?.casos ?? [])
+    } catch {
+      // Silencioso: cartão é reforço; a conversa continua na aba do WhatsApp.
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!configured) return
+    const initialLoad = window.setTimeout(() => { void loadCasos() }, 1200)
+    const interval = window.setInterval(() => { void loadCasos() }, 10_000)
+    return () => {
+      window.clearTimeout(initialLoad)
+      window.clearInterval(interval)
+    }
+  }, [configured, loadCasos])
+
+  const idsDosCasos = casos.map(caso => caso.id).join(',')
+  const casosJaAlertadosRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const atuais = new Set(idsDosCasos ? idsDosCasos.split(',') : [])
+    const temNovo = [...atuais].some(id => !casosJaAlertadosRef.current.has(id))
+    casosJaAlertadosRef.current = atuais
+    if (temNovo) playCasoAlert()
+    if (atuais.size === 0) return
+    // Lembrete baixo a cada 3 min enquanto houver cliente esperando decisão.
+    const repeticao = window.setInterval(() => playCasoAlert(), 3 * 60_000)
+    return () => window.clearInterval(repeticao)
+  }, [idsDosCasos])
+
+  const resolverCaso = useCallback(async (caso: CasoAtendente, escolha: string, texto: string | null) => {
+    const resultado = await window.api.resolverCaso(caso.id, escolha, texto, caso.connectionId)
+    if (!resultado.ok) {
+      notify(`Não resolveu · ${resultado.error}`, 'erro')
+      void loadCasos()
+      return
+    }
+    setCasos(previous => previous.filter(c => c.id !== caso.id))
+    if (resultado.aviso) notify(resultado.aviso, 'erro')
+    else notify(escolha === 'encerrar' ? 'Caso encerrado · o atendente voltou à conversa' : 'Cliente respondido · o atendente voltou à conversa')
+    void loadCasos()
+  }, [notify, loadCasos])
+
   function conversationNeedsAttention(conversation: WhatsappStatusConversation): boolean {
+    if (conversasComCartao.has(conversation.id)) return false
     // Bot pediu atendente e ninguém atendeu: a última mensagem ali é a despedida
     // do bot, então o critério de baixo sozinho nunca acendia este caso.
     if (conversation.aguardandoAtendente) return true
@@ -511,7 +565,7 @@ function AppInterno() {
   // atenção, e repete de minuto em minuto enquanto houver cliente esperando
   // atendente — é venda parada, não pode depender de alguém olhar a tela.
   const idsPedindoAtencao = conversationsNeedingAttention.map(conversation => conversation.id).join(',')
-  const esperandoAtendente = whatsappConversations.filter(conversation => conversation.aguardandoAtendente)
+  const esperandoAtendente = whatsappConversations.filter(conversation => conversation.aguardandoAtendente && !conversasComCartao.has(conversation.id))
   const idsEsperandoAtendente = esperandoAtendente.map(conversation => conversation.id).join(',')
   const idsJaAlertadosRef = useRef<Set<string>>(new Set())
 
@@ -921,6 +975,8 @@ function AppInterno() {
       {tab !== 'whatsapp' && tab !== 'settings' && (
         <DisputasPanel notify={notify} temIfood={stores.some(s => s.ifoodConectado)} />
       )}
+
+      {tab !== 'settings' && <CasosPanel casos={casos} onResolver={resolverCaso} />}
 
       {hasUrgentAlert && tab !== 'whatsapp' && (
         <div className="flex items-center justify-between gap-3 flex-wrap px-3 py-2 bg-red-500/10 border-b border-red-500/30 flex-shrink-0">

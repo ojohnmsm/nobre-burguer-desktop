@@ -1,7 +1,8 @@
-export type NotificationSoundKind = 'order' | 'message' | 'driver'
+export type NotificationSoundKind = 'order' | 'message' | 'driver' | 'caso'
 
 let audioContext: AudioContext | null = null
-const customAudio: Record<NotificationSoundKind, HTMLAudioElement | null> = { order: null, message: null, driver: null }
+// `caso` não tem som configurável no painel: é sempre o tom padrão, discreto.
+const customAudio: Record<NotificationSoundKind, HTMLAudioElement | null> = { order: null, message: null, driver: null, caso: null }
 
 // ── Estado do áudio e silêncio temporário ──────────────────────────────────
 // O navegador/WebView só libera som depois de um toque do usuário. Sem isso o
@@ -120,6 +121,15 @@ export function playMessageAlert(): void {
   playCustomOrDefault('message')
 }
 
+/**
+ * Cartão de um toque do atendente: um caso espera decisão. Discreto de
+ * propósito — mais baixo e mais curto que o de pedido novo, para não competir
+ * com ele na cozinha nem ser confundido.
+ */
+export function playCasoAlert(): void {
+  playCustomOrDefault('caso')
+}
+
 /** Alerta de entregador do iFood que acabou de chegar na loja. */
 export function playDriverArrivedAlert(): void {
   playCustomOrDefault('driver')
@@ -127,10 +137,11 @@ export function playDriverArrivedAlert(): void {
 
 // Timbres diferentes por padrão — mesmo sem som customizado configurado,
 // pedido novo, mensagem e entregador já soam distintos.
-const DEFAULT_TONES: Record<NotificationSoundKind, { notes: number[]; type: OscillatorType }> = {
-  order: { notes: [880, 1108, 880], type: 'square' },
-  message: { notes: [659, 988], type: 'sine' },
-  driver: { notes: [523, 784, 1046], type: 'triangle' },
+const DEFAULT_TONES: Record<NotificationSoundKind, { notes: number[]; type: OscillatorType; volume: number }> = {
+  order: { notes: [880, 1108, 880], type: 'square', volume: 0.55 },
+  message: { notes: [659, 988], type: 'sine', volume: 0.55 },
+  driver: { notes: [523, 784, 1046], type: 'triangle', volume: 0.55 },
+  caso: { notes: [784, 587], type: 'sine', volume: 0.25 },
 }
 
 function playDefaultTone(kind: NotificationSoundKind): void {
@@ -143,7 +154,7 @@ function playDefaultTone(kind: NotificationSoundKind): void {
     definirEstadoAudio('bloqueado')
   }
 
-  const { notes, type } = DEFAULT_TONES[kind]
+  const { notes, type, volume } = DEFAULT_TONES[kind]
   const now = ctx.currentTime
   notes.forEach((frequency, index) => {
     const offset = index * 0.16
@@ -152,7 +163,7 @@ function playDefaultTone(kind: NotificationSoundKind): void {
     oscillator.type = type
     oscillator.frequency.value = frequency
     gain.gain.setValueAtTime(0.0001, now + offset)
-    gain.gain.exponentialRampToValueAtTime(0.55, now + offset + 0.02)
+    gain.gain.exponentialRampToValueAtTime(volume, now + offset + 0.02)
     gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.14)
     oscillator.connect(gain)
     gain.connect(ctx.destination)
