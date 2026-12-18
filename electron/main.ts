@@ -1573,6 +1573,41 @@ ipcMain.handle('respond-ifood-dispute', async (_e, disputeId: string, resposta: 
   }
 })
 
+// ── Cartões de um toque do atendente de WhatsApp (degrau 3) ──────────────
+// O caso chega pronto do servidor: resumo, pedido e as respostas calculadas lá.
+// O app só mostra e devolve o id da resposta tocada — nunca um valor.
+ipcMain.handle('get-casos', async () => {
+  const conexoes = getConnections()
+  const etiquetar = conexoes.length > 1
+  const resultados = await Promise.allSettled(
+    conexoes.map(async (c) => {
+      const r = await desktopRequest<{ casos: Record<string, unknown>[] }>('/api/desktop/casos', {}, c.id)
+      return (r.casos ?? []).map((caso) => ({
+        ...caso,
+        connectionId: c.id,
+        storeLabel: etiquetar ? c.label || 'Loja' : '',
+      }))
+    })
+  )
+  // Loja fora do ar, ou com servidor ainda sem a rota (404), fica de fora sem travar as outras.
+  const casos: unknown[] = []
+  resultados.forEach((r) => { if (r.status === 'fulfilled') casos.push(...r.value) })
+  return { casos }
+})
+
+ipcMain.handle('resolver-caso', async (_e, casoId: string, escolha: string, texto: string | null, connectionId?: string) => {
+  try {
+    const r = await desktopRequest<{ mensagemEnviada?: boolean; aviso?: string | null }>(
+      `/api/desktop/casos/${encodeURIComponent(casoId)}/resolver`,
+      { method: 'POST', body: JSON.stringify({ escolha, texto }) },
+      connectionId
+    )
+    return { ok: true, mensagemEnviada: r?.mensagemEnviada !== false, aviso: r?.aviso ?? null }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Não foi possível resolver o caso' }
+  }
+})
+
 ipcMain.handle('acknowledge-order', async (_e, orderId: string, connectionId?: string) => {
   try {
     await desktopRequest(`/api/desktop/orders/${encodeURIComponent(orderId)}/acknowledge`, {

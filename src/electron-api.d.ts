@@ -53,6 +53,40 @@ export interface IfoodDispute {
   storeLabel?: string
 }
 
+/** Uma resposta pronta do cartão de um toque — calculada no servidor (lib/atendimento/cartao.ts no web). */
+export interface RespostaCaso {
+  id: string
+  /** O botão: o verbo do que acontece. */
+  rotulo: string
+  /** O que o cliente recebe. */
+  previa: string
+  /** O que acontece além da mensagem (cancela, credita), ou null. */
+  efeito: string | null
+}
+
+/** Caso que o atendente de WhatsApp encaminhou e espera alguém do turno decidir. */
+export interface CasoAtendente {
+  id: string
+  conversationId: string
+  telefone: string
+  nome: string | null
+  titulo: string
+  motivo: string
+  motivoTexto: string
+  resumo: string | null
+  ultimaDoCliente: string | null
+  criadoEm: string
+  esperandoMin: number
+  pedido: { id: string; numero: string; status: string; statusTexto: string; totalCents: number; canal: string } | null
+  respostas: RespostaCaso[]
+  connectionId?: string
+  storeLabel?: string
+}
+
+export type ResolverCasoResult =
+  | { ok: true; mensagemEnviada: boolean; aviso: string | null }
+  | { ok: false; error: string }
+
 export interface StorePauseState {
   ok: boolean
   error?: string
@@ -234,6 +268,10 @@ declare global {
       ) => Promise<{ ok: boolean; error?: string }>
       getIfoodDisputes: () => Promise<{ disputas: IfoodDispute[] }>
       respondIfoodDispute: (disputeId: string, resposta: 'accept' | 'reject', motivo: string | null, connectionId?: string) => Promise<{ ok: boolean; error?: string }>
+      /** Cartões de um toque de todas as lojas ligadas. Loja com servidor antigo (sem a rota) fica de fora, sem erro. */
+      getCasos: () => Promise<{ casos: CasoAtendente[] }>
+      /** `escolha`: id de uma resposta do cartão, `livre` (com `texto`) ou `encerrar`. */
+      resolverCaso: (casoId: string, escolha: string, texto: string | null, connectionId?: string) => Promise<ResolverCasoResult>
       onPrintError: (callback: (error: string) => void) => () => void
       /** Saúde do app (conexões, relógio, impressora). Emitido a cada ciclo do vigia e uma vez ao assinar. Pode faltar em build antigo: use `?.`. */
       onSaude?: (callback: (saude: SaudeApp) => void) => () => void

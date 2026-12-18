@@ -958,6 +958,38 @@ const api: Window['api'] = {
       return {}
     }, 'Não foi possível responder a disputa'),
 
+  // Cartões de um toque do atendente: mesmo contrato do 'get-casos' / 'resolver-caso' do Electron.
+  getCasos: async () => {
+    const conexoes = getConnections()
+    const etiquetar = conexoes.length > 1
+    const resultados = await Promise.allSettled(
+      conexoes.map(async (c) => {
+        const r = await desktopRequest<{ casos: Pedido[] }>('/api/desktop/casos', {}, c.id)
+        return (r.casos ?? []).map((caso) => ({
+          ...caso,
+          connectionId: c.id,
+          storeLabel: etiquetar ? c.label || 'Loja' : '',
+        }))
+      })
+    )
+    const casos: Pedido[] = []
+    for (const r of resultados) if (r.status === 'fulfilled') casos.push(...r.value)
+    return { casos: casos as never }
+  },
+
+  resolverCaso: async (casoId, escolha, texto, connectionId) => {
+    try {
+      const r = await desktopRequest<{ mensagemEnviada?: boolean; aviso?: string | null }>(
+        `/api/desktop/casos/${encodeURIComponent(casoId)}/resolver`,
+        { method: 'POST', body: { escolha, texto } },
+        connectionId
+      )
+      return { ok: true, mensagemEnviada: r?.mensagemEnviada !== false, aviso: r?.aviso ?? null }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Não foi possível resolver o caso' }
+    }
+  },
+
   onPrintError: (cb) => erroDeImpressao.assinar(cb),
   onFalhaImpressao: (cb) => falhaDeImpressao.assinar(cb),
   onSaude: (cb) => {
