@@ -1,8 +1,9 @@
 import type { OrderStatus } from './types'
+import { canal, type TomCanal } from './canais'
 
 /**
  * O fluxo do pedido na cozinha, num lugar só — cópia de `lib/order-flow.ts` do
- * app web (a fonte da verdade), sincronizada em 19/11/2026. Ao mudar o fluxo
+ * app web (a fonte da verdade), sincronizada em 18/12/2026. Ao mudar o fluxo
  * lá, copie aqui: o projeto mantém utilitários puros duplicados entre os dois.
  *
  * Quando cada tela tinha a própria lista de "próximos status", elas divergiram:
@@ -75,7 +76,11 @@ export function proximaEtapa(order: FlowOrder): ProximaEtapa | null {
             : { status: 'out_for_delivery', label: 'Saiu para entrega' }
       break
     case 'out_for_delivery':
-      proxima = { status: 'delivered', label: 'Concluir pedido' }
+      // Entrega feita pela 99Food: quem conclui é o entregador dela (evento
+      // `deliveryStatus` 160 / `orderFinish`); o servidor recusa a ação.
+      proxima = is99Food && !entregaPropria99Food
+        ? null
+        : { status: 'delivered', label: 'Concluir pedido' }
       break
     default:
       proxima = null
@@ -109,17 +114,18 @@ export function rankStatus(status: OrderStatus): number {
   }
 }
 
-export type OrigemTom = 'ifood' | '99food' | 'whatsapp' | 'web'
+export type OrigemTom = TomCanal
 
 export interface Origem {
   label: string
   tom: OrigemTom
 }
 
+/**
+ * De onde o pedido veio, para o selo no card. O nome vem de `canais.ts` — a
+ * fonte única do rótulo de canal no app (cópia da do web).
+ */
 export function origemDoPedido(channel: string | null | undefined): Origem {
-  if (channel === 'ifood') return { label: 'iFood', tom: 'ifood' }
-  if (channel === '99food') return { label: '99Food', tom: '99food' }
-  if (channel === 'whatsapp') return { label: 'WhatsApp', tom: 'whatsapp' }
-  if (channel === 'balcao') return { label: 'Balcão', tom: 'web' }
-  return { label: 'Site', tom: 'web' }
+  const info = canal(channel)
+  return { label: info.nome, tom: info.tom }
 }

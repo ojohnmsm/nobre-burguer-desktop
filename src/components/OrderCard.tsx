@@ -487,7 +487,7 @@ const CANAIS: Partial<Record<Order['channel'], { src: string; alt: string; largu
   ifood: { src: canalIfood, alt: 'iFood', largura: 28 },
   '99food': { src: canal99Food, alt: '99Food', largura: 34 },
   whatsapp: { src: canalWhatsapp, alt: 'WhatsApp', largura: 15 },
-  web: { src: canalSite, alt: 'Site', largura: 15 },
+  web: { src: canalSite, alt: 'Cardápio próprio', largura: 15 },
 }
 
 function CanalCompacto({ canal }: { canal: Order['channel'] }) {

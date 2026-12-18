@@ -497,11 +497,11 @@ export function Settings({ onSaved }: Props) {
               className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--primary)]"
             >
               <option value="all">Todos os pedidos</option>
-              <option value="own">Só do Cardápio próprio (Site, WhatsApp e Balcão)</option>
+              <option value="own">Só dos canais da loja (cardápio próprio, WhatsApp e balcão)</option>
               <option value="ifood">Só de marketplace (iFood e 99Food)</option>
             </select>
             <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              Escolha &quot;Só do Cardápio próprio&quot; se o app do marketplace (iFood, 99Food) já imprime as comandas dele.
+              Escolha &quot;Só dos canais da loja&quot; se o app do marketplace (iFood, 99Food) já imprime as comandas dele.
             </p>
           </div>
         )}

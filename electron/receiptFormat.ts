@@ -5,6 +5,8 @@
  * desktop, e o build do Electron separa main de renderer.
  */
 
+import { nomeDoCanal } from '../src/canais'
+
 export interface LabelableOrder {
   id: string
   channel?: string | null
@@ -29,13 +31,15 @@ export function orderLabel(order: LabelableOrder): string {
   return order.id.slice(0, 8).toUpperCase()
 }
 
-/** Texto curto da origem, para a linha de destaque na comanda. */
+/**
+ * Texto curto da origem, para a linha de destaque na comanda: o nome do canal
+ * de `src/canais.ts` (o mesmo do card), em maiúsculas e sem acento, porque a
+ * térmica imprime em ASCII ("CARDAPIO PROPRIO", "BALCAO"). O balcão tem nome
+ * próprio: a cozinha lê esta linha para saber de onde veio e para quem entregar.
+ */
 export function origemLabel(channel: string | null | undefined): string {
-  if (channel === 'ifood') return 'IFOOD'
-  if (channel === '99food') return '99FOOD'
-  if (channel === 'whatsapp') return 'WHATSAPP'
-  // Pedido montado no balcão não é pedido do site: a cozinha lê esta linha para
-  // saber de onde veio e para quem entregar.
-  if (channel === 'balcao') return 'BALCAO'
-  return 'SITE'
+  return nomeDoCanal(channel)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
 }

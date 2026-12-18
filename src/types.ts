@@ -1,3 +1,5 @@
+import { canal } from './canais'
+
 export type OrderStatus =
   | 'pending' | 'awaiting_payment' | 'paid'
   | 'preparing' | 'ready_to_pickup' | 'out_for_delivery'
@@ -24,6 +26,7 @@ export interface OrderItem {
 }
 
 export type FulfillmentType = 'delivery' | 'pickup'
+/** Mesmo conjunto de `CanalDeVenda` em canais.ts (de onde vem o nome de cada um). */
 export type OrderChannel = 'web' | 'whatsapp' | 'ifood' | '99food' | 'balcao'
 
 export interface Order {
@@ -154,7 +157,7 @@ export function timeAgo(iso: string, ate?: number) {
  * ofereceria botão de etapa que o marketplace vai ignorar.
  */
 export function ehMarketplace(channel: string | null | undefined): boolean {
-  return channel === 'ifood' || channel === '99food'
+  return canal(channel).marketplace
 }
 
 // ── Pedido manual pelo balcão ────────────────────────────────────────────
