@@ -102,7 +102,7 @@ function BlocoLoja({ loja, unica, notify, aoMudar }: {
   async function fecharCardapioProprio() {
     const ok = await confirmar({
       titulo: `Fechar o cardápio próprio de ${nome}?`,
-      descricao: 'Fica fechado até você reabrir, mesmo dentro do horário. Pedidos do Site e do WhatsApp deixam de entrar.',
+      descricao: 'Fica fechado até você reabrir, mesmo dentro do horário. Pedidos pelo cardápio próprio e pelo WhatsApp deixam de entrar.',
       confirmarRotulo: 'Fechar cardápio',
       cancelarRotulo: 'Manter aberto',
       perigo: true,
@@ -265,10 +265,12 @@ function BlocoLoja({ loja, unica, notify, aoMudar }: {
   )
 }
 
-export function StorePausePanel({ stores, onClose, notify, aoMudarEstado }: {
+export function StorePausePanel({ stores, onClose, notify, aoMudarEstado, onAbrirEsgotar }: {
   stores: Loja[]
   onClose: () => void
   notify: (message: string, tipo?: 'info' | 'erro') => void
+  /** Leva para a aba Esgotar: quem abre "pausar" por falta de um item quer esgotar só ele. */
+  onAbrirEsgotar?: () => void
   /** Chamado quando muda se há algo pausado/fechado em qualquer loja (cardápio próprio, iFood ou 99Food). */
   aoMudarEstado?: (algoPausado: boolean) => void
 }) {
@@ -304,6 +306,15 @@ export function StorePausePanel({ stores, onClose, notify, aoMudarEstado }: {
         {stores.map(loja => (
           <BlocoLoja key={loja.id} loja={loja} unica={stores.length === 1} notify={notify} aoMudar={registrar} />
         ))}
+        {onAbrirEsgotar && stores.length > 0 && (
+          <button
+            type="button"
+            onClick={onAbrirEsgotar}
+            className="w-full min-h-10 text-xs px-3 py-2 rounded-lg border border-[var(--border)] text-left hover:border-[var(--primary)] hover:text-[var(--primary)]"
+          >
+            <b>Acabou um item?</b> Esgote só ele, sem pausar a loja.
+          </button>
+        )}
       </div>
     </div>
   )

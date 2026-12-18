@@ -122,6 +122,53 @@ export type CatalogoResult =
   | { ok: true; categorias: CatalogoCategoria[] }
   | { ok: false; error: string }
 
+// ── Esgotar (GET /api/desktop/produtos, POST /api/desktop/produtos/[id]/esgotado) ──
+
+/** Por que o item não pode ser pedido agora — `ItemIndisponivel` de types/index.ts do web. */
+export interface ItemIndisponivel {
+  motivo: 'esgotado' | 'fora_da_janela'
+  /** Quem barrou: o próprio produto ou a categoria dele. */
+  origem: 'produto' | 'categoria'
+  /** Esgotado sem previsão de volta (até alguém reativar). */
+  semPrevisao: boolean
+  /** Selo curto: "Esgotado hoje", "Esgotado", "A partir das 18h". */
+  selo: string
+  /** Frase inteira: "Esgotado hoje.", "Disponível sex a dom, das 18h às 23h." */
+  frase: string
+}
+
+export interface ProdutoEsgotar {
+  id: string
+  nome: string
+  precoCents: number
+  imagemUrl: string | null
+  /** Valor cru de `sold_out_until`: ISO, 'infinity' ou null. */
+  esgotadoAte: string | null
+  /** "volta amanhã às 18h", "até você reativar"; null = não está esgotado. */
+  voltaQuando: string | null
+  indisponivel: ItemIndisponivel | null
+}
+
+export interface CategoriaEsgotar {
+  id: string
+  nome: string
+  esgotadoAte: string | null
+  voltaQuando: string | null
+  indisponivel: ItemIndisponivel | null
+  produtos: ProdutoEsgotar[]
+}
+
+export type ProdutosEsgotarResult =
+  | { ok: true; categorias: CategoriaEsgotar[] }
+  | { ok: false; error: string }
+
+/** 'ate_abrir' = até a loja abrir de novo (calculado no servidor pelo horário); 'ate_reativar'; 'disponivel' = voltar a vender. */
+export type ModoEsgotado = 'ate_abrir' | 'ate_reativar' | 'disponivel'
+
+export type EsgotarProdutoResult =
+  | { ok: true; id: string; esgotadoAte: string | null; voltaQuando: string | null }
+  | { ok: false; error: string }
+
 export interface PedidoBalcaoItemInput {
   productId: string
   variationId: string | null
@@ -253,6 +300,10 @@ declare global {
       scanOrderReady: (id: string, connectionId?: string) => Promise<ScanReadyResult>
       getCatalogo: (connectionId?: string) => Promise<CatalogoResult>
       criarPedidoBalcao: (pedido: PedidoBalcaoInput, connectionId?: string) => Promise<CriarPedidoBalcaoResult>
+      /** Categorias e produtos ativos da loja, com o estado de venda de agora — para a tela Esgotar. */
+      getProdutosEsgotar: (connectionId?: string) => Promise<ProdutosEsgotarResult>
+      /** Esgota o produto (até abrir de novo / até reativar) ou devolve à venda. Só o canal próprio: não mexe no iFood nem no 99Food. */
+      esgotarProduto: (productId: string, modo: ModoEsgotado, connectionId?: string) => Promise<EsgotarProdutoResult>
       acknowledgeOrder: (id: string, connectionId?: string) => Promise<boolean>
       getIfoodCancelReasons: (id: string, connectionId?: string) => Promise<{ ok: boolean; reasons?: IfoodCancelReason[]; error?: string }>
       requestIfoodCancel: (id: string, code: string, description: string, connectionId?: string) => Promise<{ ok: boolean; error?: string }>

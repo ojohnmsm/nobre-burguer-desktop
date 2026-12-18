@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BellOff, History, LayoutGrid, Maximize2, MessageCircle, Minimize2, Minus, Plus, Power, Printer, RefreshCw, Settings as SettingsIcon, WifiOff, X } from 'lucide-react'
+import { BellOff, History, LayoutGrid, Maximize2, MessageCircle, Minimize2, Minus, PackageX, Plus, Power, Printer, RefreshCw, Settings as SettingsIcon, WifiOff, X } from 'lucide-react'
 import { OrderCard } from './components/OrderCard'
 import { NovoPedido } from './components/NovoPedido'
+import { Esgotar } from './components/Esgotar'
 import { Settings } from './components/Settings'
 import { WhatsappPanel } from './components/WhatsappPanel'
 import { CancelIfoodDialog } from './components/CancelIfoodDialog'
@@ -19,7 +20,7 @@ import { agoraServidor, compararFilaCozinha, definirDiferencaRelogio } from './o
 import type { CasoAtendente, FalhaImpressao, ResultadoImpressao, SaudeApp, ScanReadyResult, WhatsappConnectionState, WhatsappStatusConversation } from './electron-api'
 import { getEstadoAudio, loadNotificationSounds, onEstadoAudio, playCasoAlert, playDriverArrivedAlert, playMessageAlert, playOrderAlert, silenciadoAteMs, silenciarAlertas, tentarLiberarAudio } from './notification-sound'
 
-type Tab = 'kanban' | 'novo-pedido' | 'historico' | 'whatsapp' | 'settings'
+type Tab = 'kanban' | 'novo-pedido' | 'esgotar' | 'historico' | 'whatsapp' | 'settings'
 const ALL_STATUSES: OrderStatus[] = [
   'pending', 'awaiting_payment', 'paid', 'preparing', 'ready_to_pickup', 'out_for_delivery', 'delivered', 'cancelled'
 ]
@@ -929,6 +930,11 @@ function AppInterno() {
             </BotaoNav>
           )}
           {configured && (
+            <BotaoNav ativo={tab === 'esgotar'} rotulo="Esgotar" onClick={() => setTab('esgotar')}>
+              <PackageX size={14} />
+            </BotaoNav>
+          )}
+          {configured && (
             <BotaoNav ativo={tab === 'whatsapp'} rotulo="WhatsApp" onClick={() => setTab('whatsapp')}>
               {whatsappDisconnected ? <WifiOff size={14} className="text-[var(--danger)]" /> : <MessageCircle size={14} />}
               {conversationsNeedingAttention.length > 0 && (
@@ -1029,6 +1035,10 @@ function AppInterno() {
               setTab('kanban')
             }}
           />
+        )}
+
+        {tab === 'esgotar' && (
+          <Esgotar stores={stores.map(s => ({ id: s.id, storeName: s.storeName }))} notify={notify} />
         )}
 
         {tab === 'whatsapp' && (
@@ -1215,6 +1225,7 @@ function AppInterno() {
           stores={stores.map(s => ({ id: s.id, storeName: s.storeName }))}
           onClose={() => setPausePanelOpen(false)}
           notify={notify}
+          onAbrirEsgotar={() => { setPausePanelOpen(false); setTab('esgotar') }}
         />
       )}
 

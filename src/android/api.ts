@@ -889,6 +889,29 @@ const api: Window['api'] = {
     }
   },
 
+  // Esgotar: mesmo contrato do 'get-produtos-esgotar' / 'esgotar-produto' do Electron.
+  getProdutosEsgotar: async (connectionId) => {
+    try {
+      const data = await desktopRequest<{ categorias: never[] }>('/api/desktop/produtos', {}, connectionId)
+      return { ok: true, categorias: data?.categorias ?? [] }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Não deu para carregar os produtos' }
+    }
+  },
+
+  esgotarProduto: async (productId, modo, connectionId) => {
+    try {
+      const data = await desktopRequest<{ id: string; sold_out_until: string | null; voltaQuando: string | null }>(
+        `/api/desktop/produtos/${encodeURIComponent(productId)}/esgotado`,
+        { method: 'POST', body: { modo } },
+        connectionId
+      )
+      return { ok: true, id: data.id, esgotadoAte: data.sold_out_until ?? null, voltaQuando: data.voltaQuando ?? null }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'O servidor não confirmou a mudança' }
+    }
+  },
+
   acknowledgeOrder: async (id, connectionId) => {
     try {
       await desktopRequest(`/api/desktop/orders/${encodeURIComponent(id)}/acknowledge`, { method: 'POST' }, connectionId)

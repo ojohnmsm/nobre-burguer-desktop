@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('api', {
   scanOrderReady:    (id: string, connectionId?: string) => ipcRenderer.invoke('scan-order-ready', id, connectionId),
   getCatalogo:       (connectionId?: string) => ipcRenderer.invoke('get-catalogo', connectionId),
   criarPedidoBalcao: (pedido: unknown, connectionId?: string) => ipcRenderer.invoke('criar-pedido-balcao', pedido, connectionId),
+  getProdutosEsgotar: (connectionId?: string) => ipcRenderer.invoke('get-produtos-esgotar', connectionId),
+  esgotarProduto:    (productId: string, modo: string, connectionId?: string) => ipcRenderer.invoke('esgotar-produto', productId, modo, connectionId),
   acknowledgeOrder:  (id: string, connectionId?: string) => ipcRenderer.invoke('acknowledge-order', id, connectionId),
   getIfoodCancelReasons: (id: string, connectionId?: string) => ipcRenderer.invoke('get-ifood-cancel-reasons', id, connectionId),
   requestIfoodCancel: (id: string, code: string, description: string, connectionId?: string) => ipcRenderer.invoke('request-ifood-cancel', id, code, description, connectionId),

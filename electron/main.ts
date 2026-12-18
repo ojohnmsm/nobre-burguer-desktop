@@ -1500,6 +1500,31 @@ ipcMain.handle('criar-pedido-balcao', async (_e, pedido: unknown, connectionId?:
   }
 })
 
+// ── Esgotar produto (canal próprio) ───────────────────────────────────────
+// O servidor calcula tudo: "até a loja abrir de novo" sai do horário da loja,
+// e a frase de quando volta já vem pronta. O app só mostra e devolve o modo.
+ipcMain.handle('get-produtos-esgotar', async (_e, connectionId?: string) => {
+  try {
+    const data = await desktopRequest<{ categorias: unknown[] }>('/api/desktop/produtos', {}, connectionId)
+    return { ok: true, categorias: data?.categorias ?? [] }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Não deu para carregar os produtos' }
+  }
+})
+
+ipcMain.handle('esgotar-produto', async (_e, productId: string, modo: string, connectionId?: string) => {
+  try {
+    const data = await desktopRequest<{ id: string; sold_out_until: string | null; voltaQuando: string | null }>(
+      `/api/desktop/produtos/${encodeURIComponent(productId)}/esgotado`,
+      { method: 'POST', body: JSON.stringify({ modo }) },
+      connectionId
+    )
+    return { ok: true, id: data.id, esgotadoAte: data.sold_out_until ?? null, voltaQuando: data.voltaQuando ?? null }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'O servidor não confirmou a mudança' }
+  }
+})
+
 ipcMain.handle('get-ifood-cancel-reasons', async (_e, orderId: string, connectionId?: string) => {
   try {
     const data = await desktopRequest<{ reasons: { code: string; description: string }[] }>(
