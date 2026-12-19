@@ -29,6 +29,36 @@ export type FulfillmentType = 'delivery' | 'pickup'
 /** Mesmo conjunto de `CanalDeVenda` em canais.ts (de onde vem o nome de cada um). */
 export type OrderChannel = 'web' | 'whatsapp' | 'ifood' | '99food' | 'balcao'
 
+/**
+ * Cópia do tipo de `nobre-burguer/lib/cobranca-marketplace.ts` — o cálculo
+ * fica só no servidor; o app recebe pronto e desenha. Mude os dois juntos.
+ */
+export type SituacaoCobranca = 'pago_online' | 'cobrar_loja' | 'cobra_entregador_plataforma'
+
+export interface PagamentoMarketplace {
+  situacao: SituacaoCobranca
+  /** "Dinheiro", "Cartão de crédito na maquininha · Visa", "Pix + Apple Pay · Mastercard". */
+  forma: string
+  aCobrarCents: number
+  trocoParaCents: number | null
+  trocoCents: number | null
+  /** "Cobrar R$ 19,89 em dinheiro na entrega" / "Pago pelo app — não cobrar". */
+  frase: string
+  /** "Levar troco de R$ 30,11" — só quando a loja cobra e há troco. */
+  fraseTroco: string | null
+}
+
+export interface CobrancaMarketplace {
+  marketplace: string
+  itensCents: number | null
+  entregaCents: number | null
+  taxaServicoCents: number
+  descontoCents: number
+  /** O que o cliente pagou (o `orderAmount` do marketplace). */
+  totalClienteCents: number
+  pagamento: PagamentoMarketplace | null
+}
+
 export interface Order {
   id: string
   /**
@@ -72,6 +102,13 @@ export interface Order {
   stores?: { store_number: number } | null
   /** Payload bruto do iFood — usado para o horário prometido (delivery.deliveryDateTime). */
   external_payload?: Record<string, unknown> | null
+  /**
+   * Fatura do cliente num pedido de marketplace, calculada no servidor
+   * (nobre-burguer/lib/cobranca-marketplace.ts). Nulo no canal próprio e em
+   * payload sem total; ausente em servidor antigo. Só exibição: `total_cents`
+   * continua sendo o valor da loja.
+   */
+  cobranca_marketplace?: CobrancaMarketplace | null
   /** Estágio do entregador do iFood, anexado na listagem. */
   ifood_driver?: {
     estagio: 'a_caminho' | 'na_loja' | 'coletou'

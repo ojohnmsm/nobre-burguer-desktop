@@ -1,6 +1,6 @@
 import { memo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Printer, Clock, Phone, MapPin, MessageSquare, Store, Bike, Loader2, CalendarClock } from 'lucide-react'
-import { Order, OrderStatus, STATUS_LABELS, PAYMENT_LABELS, fmtMoney, timeAgo , ehMarketplace, situacaoPagamento} from '../types'
+import { ChevronDown, ChevronUp, Printer, Clock, Phone, MapPin, MessageSquare, Store, Bike, Loader2, CalendarClock, Banknote, CircleCheck } from 'lucide-react'
+import { Order, OrderStatus, STATUS_LABELS, PAYMENT_LABELS, fmtMoney, timeAgo , ehMarketplace, situacaoPagamento, type CobrancaMarketplace } from '../types'
 import { orderLabel } from '../orderLabel'
 import { useConfirmar } from './Confirmar'
 import { origemDoPedido, proximaEtapa } from '../orderFlow'
@@ -31,6 +31,67 @@ function SeloPagamento({ order }: { order: Order }) {
     }`}>
       {texto}{valor}
     </span>
+  )
+}
+
+/**
+ * Quem cobra o quê na porta, num pedido de marketplace — no cartão fechado
+ * também. O valor é o que o cliente pagou no app (vem do servidor em
+ * `cobranca_marketplace`), não o `total_cents` da loja, que não tem a taxa de
+ * serviço nem o desconto: com ele o entregador cobrava o valor errado.
+ */
+function AvisoCobranca({ resumo, compacto = false }: { resumo: CobrancaMarketplace; compacto?: boolean }) {
+  const p = resumo.pagamento
+  if (!p) return null
+  if (p.situacao === 'cobrar_loja') {
+    return (
+      <div className={`mt-1.5 rounded-md border-2 border-[var(--danger)] bg-red-50 text-[var(--danger)] ${compacto ? 'px-2 py-1' : 'px-2.5 py-1.5'}`}>
+        <p className="flex items-start gap-1.5 text-sm font-bold leading-snug">
+          <Banknote size={15} className="mt-0.5 flex-shrink-0" aria-hidden />
+          <span>{p.frase}</span>
+        </p>
+        {p.fraseTroco && <p className="pl-5 text-xs font-bold">{p.fraseTroco}</p>}
+        <p className="pl-5 text-[11px] text-[var(--text-muted)]">{p.forma}</p>
+      </div>
+    )
+  }
+  if (p.situacao === 'cobra_entregador_plataforma') {
+    return (
+      <div className="mt-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800">
+        <p className="font-bold leading-snug">{p.frase}</p>
+        <p className="text-[11px] text-[var(--text-muted)]">{p.forma}</p>
+      </div>
+    )
+  }
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs">
+      <span className="flex items-center gap-1 font-bold text-[var(--success)]">
+        <CircleCheck size={12} aria-hidden />{p.frase}
+      </span>
+      <span className="text-[var(--text-muted)]">· {p.forma}</span>
+    </p>
+  )
+}
+
+/** A fatura do cliente como o app do marketplace mostra — só as linhas que existem. */
+function LinhasCobranca({ resumo }: { resumo: CobrancaMarketplace }) {
+  const linhas: { rotulo: string; valor: string; desconto?: boolean }[] = []
+  if (resumo.itensCents !== null) linhas.push({ rotulo: 'Itens', valor: fmtMoney(resumo.itensCents) })
+  if (resumo.entregaCents !== null) linhas.push({ rotulo: 'Entrega', valor: resumo.entregaCents > 0 ? fmtMoney(resumo.entregaCents) : 'grátis' })
+  if (resumo.taxaServicoCents > 0) linhas.push({ rotulo: `Taxa de serviço ${resumo.marketplace}`, valor: fmtMoney(resumo.taxaServicoCents) })
+  if (resumo.descontoCents > 0) linhas.push({ rotulo: 'Desconto', valor: `− ${fmtMoney(resumo.descontoCents)}`, desconto: true })
+  return (
+    <div className="pt-1 border-t border-[var(--border)]">
+      {linhas.map((l) => (
+        <div key={l.rotulo} className={`flex justify-between text-xs ${l.desconto ? 'text-teal-700' : 'text-[var(--text-muted)]'}`}>
+          <span>{l.rotulo}</span><span className="tabular-nums">{l.valor}</span>
+        </div>
+      ))}
+      <div className="flex justify-between font-bold mt-0.5">
+        <span>Total pago pelo cliente</span>
+        <span className="text-[var(--primary)] tabular-nums">{fmtMoney(resumo.totalClienteCents)}</span>
+      </div>
+    </div>
   )
 }
 
@@ -85,6 +146,9 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
   const isIfood = order.channel === 'ifood'
   // Vale para qualquer marketplace; `isIfood` fica só para o que é do iFood.
   const doMarketplace = ehMarketplace(order.channel)
+  // Nulo no canal próprio, em payload sem total e em servidor antigo — aí o
+  // cartão fica como era.
+  const resumo = doMarketplace ? order.cobranca_marketplace ?? null : null
   const isTerminal = order.status === 'delivered' || order.status === 'cancelled'
   // A COZINHA já terminou com este pedido? Terminal, ou pedido do iFood que
   // saiu do preparo — daí em diante o motoboy é problema do iFood, não da
@@ -290,15 +354,19 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
             )}
           </div>
           <p className="font-semibold text-sm text-[var(--text)] truncate mt-1">{order.customer_name}</p>
+          {/* Fechado também: "cobrar na entrega" atrás de um clique é o
+              entregador saindo sem cobrar. */}
+          {compact && resumo?.pagamento && <AvisoCobranca resumo={resumo} compacto />}
           {!compact && (
             <>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 {order.order_items.length} {order.order_items.length === 1 ? 'item' : 'itens'}
-                {/* Pedido de marketplace é sempre "pago no app" — a linha de
-                    pagamento só polui o card. */}
                 {!doMarketplace && <> · {PAYMENT_LABELS[order.payment_method] || order.payment_method}{order.card_on_delivery && ' (na entrega)'}</>}
               </p>
               {!doMarketplace && <SeloPagamento order={order} />}
+              {/* Marketplace nem sempre é "pago no app": dinheiro e maquininha
+                  na entrega própria são cobrados pela loja. */}
+              {resumo && <AvisoCobranca resumo={resumo} />}
               {!isTerminal && preparo.alvoISO && (
                 <p className={`text-xs mt-0.5 flex items-center gap-1 ${
                   preparo.atrasado ? 'text-[var(--danger)] font-bold'
@@ -421,10 +489,12 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
                 )}
               </div>
             ))}
-            <div className="flex justify-between font-bold pt-1 border-t border-[var(--border)]">
-              <span>Total</span>
-              <span className="text-[var(--primary)]">{fmtMoney(order.total_cents)}</span>
-            </div>
+            {resumo ? <LinhasCobranca resumo={resumo} /> : (
+              <div className="flex justify-between font-bold pt-1 border-t border-[var(--border)]">
+                <span>Total</span>
+                <span className="text-[var(--primary)]">{fmtMoney(order.total_cents)}</span>
+              </div>
+            )}
           </div>
 
           {/* Address */}

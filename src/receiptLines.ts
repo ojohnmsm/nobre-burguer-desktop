@@ -1,6 +1,7 @@
 import { formatOrderQrPayload } from './barcodePayload'
 import { observacaoSemAgendamento, quandoNaComanda } from './agendamento'
 import { orderLabel, origemLabel } from '../electron/receiptFormat'
+import type { CobrancaMarketplace } from './types'
 
 /**
  * O CONTEÚDO da comanda, sem saber como vai ser impresso.
@@ -15,6 +16,9 @@ import { orderLabel, origemLabel } from '../electron/receiptFormat'
 // ── Normalização ASCII (acento vira lixo em térmica) ─────────────────────────
 export function ascii(s: unknown): string {
   return String(s ?? '')
+    // Pontuação que a térmica não tem vira o equivalente ASCII, não "?".
+    .replace(/[·•]/g, '-')
+    .replace(/[—–−]/g, '-')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^\x20-\x7e]/g, '?')
@@ -191,32 +195,67 @@ export function buildReceiptLines(
   }
 
   out.push(ln(div))
-  out.push(ln(row('Subtotal', R(order.subtotal_cents as number))))
-  out.push(ln(row(isPickup ? 'Retirada' : 'Entrega', R(order.delivery_fee_cents as number))))
-  out.push(ln(dbl))
-  out.push(ln(row('TOTAL', R(order.total_cents as number)), { bold: true }))
-  out.push(ln(dbl))
-  // iFood: quanto o cliente efetivamente pagou (com desconto/cupom e taxa do
-  // iFood), que é diferente do que a loja recebe (o TOTAL acima).
-  if (isIfood && typeof ep?.total?.orderAmount === 'number') {
-    if (typeof ep.total.benefits === 'number' && ep.total.benefits > 0) {
-      out.push(ln(row('Desconto iFood', '-' + Rf(ep.total.benefits))))
+  // Marketplace com a fatura calculada no servidor: as linhas que o app do
+  // iFood mostra e quem cobra na porta. O `total_cents` é o valor da LOJA
+  // (sem taxa de serviço, sem desconto) — impresso como "TOTAL" ele já mandou
+  // o entregador cobrar errado. Sem o resumo (canal próprio, servidor antigo),
+  // a comanda é a de sempre.
+  const resumo = (order.cobranca_marketplace ?? null) as CobrancaMarketplace | null
+  if (resumo) {
+    if (resumo.itensCents !== null) out.push(ln(row('Itens', R(resumo.itensCents))))
+    if (resumo.entregaCents !== null) out.push(ln(row('Entrega', R(resumo.entregaCents))))
+    if (resumo.taxaServicoCents > 0) out.push(ln(row(`Taxa servico ${ascii(resumo.marketplace)}`, R(resumo.taxaServicoCents))))
+    if (resumo.descontoCents > 0) out.push(ln(row('Desconto', '-' + R(resumo.descontoCents))))
+    out.push(ln(dbl))
+    const totalCliente = R(resumo.totalClienteCents)
+    const rotuloTotal = 'TOTAL PAGO PELO CLIENTE'.length + totalCliente.length + 1 <= width ? 'TOTAL PAGO PELO CLIENTE' : 'TOTAL CLIENTE'
+    out.push(ln(row(rotuloTotal, totalCliente), { bold: true }))
+    out.push(ln(dbl))
+    const p = resumo.pagamento
+    if (p) {
+      for (const l of wrap(`Pagto: ${p.forma}`)) out.push(ln(l, { bold: true }))
+      if (p.situacao === 'cobrar_loja') {
+        // Valor em letra dobrada (16 colunas na 58 mm): é a linha que o
+        // entregador não pode deixar de ler. O resto da frase ("em dinheiro
+        // na entrega") vem logo embaixo.
+        out.push(ln(`COBRAR ${R(p.aCobrarCents)}`, { center: true, bold: true, double: true }))
+        const resto = p.frase.replace(/^Cobrar R\$\s*[\d.,]+\s*/, '')
+        for (const l of wrap((resto || p.frase).toUpperCase())) out.push(ln(l, { center: true, bold: true }))
+        if (p.fraseTroco) for (const l of wrap(p.fraseTroco.toUpperCase())) out.push(ln(l, { center: true, bold: true }))
+      } else if (p.situacao === 'cobra_entregador_plataforma') {
+        for (const l of wrap(p.frase.toUpperCase())) out.push(ln(l, { center: true, bold: true }))
+      } else {
+        out.push(ln('** PAGO PELO APP - NAO COBRAR **', { center: true, bold: true }))
+      }
     }
-    out.push(ln(row('Cliente pagou', Rf(ep.total.orderAmount)), { bold: true }))
-  }
-  out.push(ln(`Pagto: ${rotuloPagamento(order)}`, { bold: true }))
-  // Diz de forma inequívoca se o dinheiro já entrou ou se o entregador/balcão
-  // precisa receber — antes a comanda só trazia a forma, e Pix pago e dinheiro
-  // saíam parecidos.
-  const cobraNaPorta = ['cash', 'meal_voucher', 'food_voucher'].includes(String(order.payment_method)) || order.card_on_delivery === true
-  if (order.status === 'awaiting_payment') {
-    out.push(ln('*** AGUARDANDO PAGAMENTO ***', { center: true, bold: true }))
-  } else if (cobraNaPorta) {
-    out.push(ln(`*** COBRAR ${isPickup ? 'NA RETIRADA' : 'NA ENTREGA'}: ${R(order.total_cents as number)} ***`, { center: true, bold: true }))
   } else {
-    out.push(ln('*** PAGO - NAO COBRAR ***', { center: true, bold: true }))
+    out.push(ln(row('Subtotal', R(order.subtotal_cents as number))))
+    out.push(ln(row(isPickup ? 'Retirada' : 'Entrega', R(order.delivery_fee_cents as number))))
+    out.push(ln(dbl))
+    out.push(ln(row('TOTAL', R(order.total_cents as number)), { bold: true }))
+    out.push(ln(dbl))
+    // iFood: quanto o cliente efetivamente pagou (com desconto/cupom e taxa do
+    // iFood), que é diferente do que a loja recebe (o TOTAL acima).
+    if (isIfood && typeof ep?.total?.orderAmount === 'number') {
+      if (typeof ep.total.benefits === 'number' && ep.total.benefits > 0) {
+        out.push(ln(row('Desconto iFood', '-' + Rf(ep.total.benefits))))
+      }
+      out.push(ln(row('Cliente pagou', Rf(ep.total.orderAmount)), { bold: true }))
+    }
+    out.push(ln(`Pagto: ${rotuloPagamento(order)}`, { bold: true }))
+    // Diz de forma inequívoca se o dinheiro já entrou ou se o entregador/balcão
+    // precisa receber — antes a comanda só trazia a forma, e Pix pago e dinheiro
+    // saíam parecidos.
+    const cobraNaPorta = ['cash', 'meal_voucher', 'food_voucher'].includes(String(order.payment_method)) || order.card_on_delivery === true
+    if (order.status === 'awaiting_payment') {
+      out.push(ln('*** AGUARDANDO PAGAMENTO ***', { center: true, bold: true }))
+    } else if (cobraNaPorta) {
+      out.push(ln(`*** COBRAR ${isPickup ? 'NA RETIRADA' : 'NA ENTREGA'}: ${R(order.total_cents as number)} ***`, { center: true, bold: true }))
+    } else {
+      out.push(ln('*** PAGO - NAO COBRAR ***', { center: true, bold: true }))
+    }
+    if (order.change_for_cents) out.push(ln(`Troco para: ${R(order.change_for_cents as number)}`))
   }
-  if (order.change_for_cents) out.push(ln(`Troco para: ${R(order.change_for_cents as number)}`))
   // Sem a linha "AGENDADO PARA ..." que o servidor punha na observação: o
   // horário já saiu em destaque lá em cima.
   const observacao = observacaoSemAgendamento(typeof order.notes === 'string' ? order.notes : null, order.scheduled_for)
