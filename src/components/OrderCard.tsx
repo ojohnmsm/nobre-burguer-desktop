@@ -1,5 +1,5 @@
 import { memo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Printer, Clock, Phone, MapPin, MessageSquare, Store, Bike, Loader2, CalendarClock, Banknote, CircleCheck, Route } from 'lucide-react'
+import { ChevronDown, ChevronUp, Printer, Clock, Phone, MapPin, MessageSquare, Store, Bike, Loader2, CalendarClock, Banknote, CircleCheck } from 'lucide-react'
 import { Order, OrderStatus, STATUS_LABELS, PAYMENT_LABELS, fmtMoney, timeAgo , ehMarketplace, situacaoPagamento, type CobrancaMarketplace } from '../types'
 import { orderLabel } from '../orderLabel'
 import { useConfirmar } from './Confirmar'
@@ -140,9 +140,14 @@ interface Props {
    * comparar por valor.
    */
   corrida?: string
+  /**
+   * Outro pedido da mesma corrida ainda está na cozinha. Com isso, entregador
+   * na loja com ESTE pedido pronto não é atraso: ele espera o outro.
+   */
+  corridaEsperando?: boolean
 }
 
-function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraBucket, compact = false, enviando = false, corrida }: Props) {
+function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraBucket, compact = false, enviando = false, corrida, corridaEsperando = false }: Props) {
   const [open, setOpen] = useState(false)
   const confirmar = useConfirmar()
   // Trava local: entre o clique e a prop `enviando` chegar do App pode passar um
@@ -344,13 +349,7 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
           </div>
           <p className="font-semibold text-sm text-[var(--text)] truncate mt-1">{order.customer_name}</p>
           {entregador && entregador.estagio !== 'coletou' && (
-            <FaixaEntregador entregador={entregador} cozinhaPronta={cozinhaPronta} compacto={compact} />
-          )}
-          {entregador && corrida && entregador.estagio !== 'coletou' && (
-            <p className="mt-1 flex w-full items-center gap-1 rounded-md border-2 border-violet-500 bg-violet-500/10 px-2 py-1 text-[11px] font-bold text-violet-800">
-              <Route size={13} className="flex-shrink-0" aria-hidden />
-              <span>Mesmo entregador leva {corrida.split(', ').length + 1} pedidos · com {corrida}</span>
-            </p>
+            <FaixaEntregador entregador={entregador} cozinhaPronta={cozinhaPronta} esperaOutro={corridaEsperando ? corrida ?? null : null} compacto={compact} />
           )}
           {/* Fechado também: "cobrar na entrega" atrás de um clique é o
               entregador saindo sem cobrar. */}
@@ -561,36 +560,38 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
 }
 
 /**
- * A informação que a cozinha mais procura depois que o pedido fica pronto:
- * quando o entregador chega. Faixa cheia, colorida pelo estágio, nos dois
- * tamanhos de cartão — antes era um chip cinza de 10px que só ganhava cor
- * nos últimos 5 minutos.
+ * Quando o entregador chega e o que a cozinha tem de fazer com isso.
  *
- *   na loja, pedido pronto    → verde cheio  ("pode entregar")
- *   na loja, pedido na cozinha → vermelho cheio, pulsando (alguém esperando)
- *   chegando (≤ 1 min)         → âmbar cheio
- *   a caminho, ≤ 5 min         → contorno âmbar
- *   a caminho, mais longe      → contorno neutro
+ *   na loja, pedido pronto, nada mais da corrida na cozinha → vermelho cheio
+ *     pulsando: o pedido está parado no balcão com o entregador esperando.
+ *   na loja, pedido pronto, outro da corrida ainda na cozinha → contorno âmbar
+ *     ("aguarda o #X"): ele espera o outro, não este.
+ *   na loja, pedido ainda na cozinha → contorno neutro: o preparo tem o próprio
+ *     prazo e a própria cor no cartão; o entregador chegar cedo não é atraso.
+ *   chegando (≤ 1 min) → âmbar cheio
+ *   a caminho, ≤ 5 min → contorno âmbar
+ *   a caminho, mais longe → contorno neutro
  */
-function FaixaEntregador({ entregador, cozinhaPronta, compacto }: { entregador: EntregadorInfo; cozinhaPronta: boolean; compacto: boolean }) {
+function FaixaEntregador({ entregador, cozinhaPronta, esperaOutro, compacto }: { entregador: EntregadorInfo; cozinhaPronta: boolean; esperaOutro: string | null; compacto: boolean }) {
   const { estagio, chegaEmMin, chegaAs } = entregador
   const perto = estagio === 'a_caminho' && chegaEmMin != null && chegaEmMin <= 5
+  const naLoja = estagio === 'na_loja'
+  const parado = naLoja && cozinhaPronta && !esperaOutro
   const classe =
-    estagio === 'na_loja' && !cozinhaPronta ? 'bg-red-600 text-white animate-pulse'
-    : estagio === 'na_loja' ? 'bg-green-600 text-white'
+    parado ? 'bg-red-600 text-white animate-pulse'
+    : naLoja && cozinhaPronta ? 'border-2 border-amber-500 bg-amber-500/10 text-amber-900'
+    : naLoja ? 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]'
     : estagio === 'chegando' ? 'bg-amber-500 text-black'
     : perto ? 'border-2 border-amber-500 bg-amber-500/10 text-amber-900'
     : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]'
   const ha = entregador.naLojaHaMin != null && entregador.naLojaHaMin >= 1 ? ` há ${entregador.naLojaHaMin} min` : ''
-  // No cartão fechado a bicicleta já diz "entregador": a frase encurta para
-  // o número nunca ser cortado num cartão estreito.
-  const frase = compacto
-    ? (estagio === 'na_loja' ? (cozinhaPronta ? `Na loja${ha}` : `Esperando${ha}`)
-      : estagio === 'chegando' ? 'Chegando agora'
-      : chegaEmMin != null ? `Chega em ${chegaEmMin} min`
-      : 'A caminho')
-    : estagio === 'na_loja' && !cozinhaPronta ? `Entregador esperando${ha}`
-    : fraseEntregador(entregador)
+  const frase =
+    parado ? (compacto ? `Esperando${ha}` : `Pronto: entregador esperando${ha}`)
+    : naLoja && cozinhaPronta ? `Na loja · aguarda o #${esperaOutro}`
+    : naLoja ? (compacto ? `Na loja${ha}` : `Entregador na loja${ha}`)
+    : compacto
+      ? (estagio === 'chegando' ? 'Chegando agora' : chegaEmMin != null ? `Chega em ${chegaEmMin} min` : 'A caminho')
+      : fraseEntregador(entregador)
   return (
     <div className={`mt-1.5 flex w-full items-center justify-between gap-2 rounded-md px-2 ${compacto ? 'py-1' : 'py-1.5'} ${classe}`}>
       <span className={`flex min-w-0 items-center gap-1.5 font-black ${compacto ? 'text-xs' : 'text-sm'}`}>

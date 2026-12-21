@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BellOff, BellRing, History, LayoutGrid, Maximize2, MessageCircle, Minimize2, Minus, PackageX, Plus, Power, Printer, RefreshCw, Settings as SettingsIcon, WifiOff, X } from 'lucide-react'
+import { BellOff, BellRing, Bike, History, LayoutGrid, Maximize2, MessageCircle, Minimize2, Minus, PackageX, Plus, Power, Printer, RefreshCw, Settings as SettingsIcon, WifiOff, X } from 'lucide-react'
 import { OrderCard } from './components/OrderCard'
 import { NovoPedido } from './components/NovoPedido'
 import { Esgotar } from './components/Esgotar'
@@ -1166,8 +1166,9 @@ function AppInterno() {
             .sort((a, b) => Date.parse(a.scheduled_for ?? '') - Date.parse(b.scheduled_for ?? ''))
           const colunas = KANBAN_COLUMNS.filter(column => column.id !== 'agendados' || agendados.length > 0)
           // Corridas: pedidos que saem com o mesmo entregador (grupo do iFood,
-          // ou o mesmo entregador da 99 antes de coletar). Cada cartão recebe
-          // os números dos OUTROS da corrida.
+          // ou o mesmo entregador da 99 antes de coletar). Aparecem JUNTOS num
+          // bloco só, na coluna do pedido mais atrasado na cozinha — é ele que
+          // segura o entregador. Os outros saem das suas colunas.
           const porCorrida = new Map<string, Order[]>()
           for (const order of orders) {
             const e = entregadorDoPedido(order, agora)
@@ -1176,11 +1177,20 @@ function AppInterno() {
             lista.push(order)
             porCorrida.set(e.rotaChave, lista)
           }
+          const prontoParaSair = (o: Order) => o.status === 'ready_to_pickup' || o.status === 'out_for_delivery'
           const corridaDe = new Map<string, string>()
+          const corridaEsperandoDe = new Set<string>()
+          const grupoDe = new Map<string, Order[]>() // id do pedido "dono" do bloco → pedidos do bloco
+          const dentroDeGrupo = new Set<string>()
           for (const lista of porCorrida.values()) {
             if (lista.length < 2) continue
+            const ordenada = [...lista].sort((a, b) => rankStatus(a.status) - rankStatus(b.status) || compararFilaCozinha(a, b, agora))
+            grupoDe.set(ordenada[0].id, ordenada)
             for (const order of lista) {
-              corridaDe.set(order.id, lista.filter(o => o.id !== order.id).map(o => orderLabel(o)).join(', '))
+              const outros = lista.filter(o => o.id !== order.id)
+              corridaDe.set(order.id, outros.map(o => orderLabel(o)).join(', '))
+              if (outros.some(o => !prontoParaSair(o))) corridaEsperandoDe.add(order.id)
+              if (order.id !== ordenada[0].id) dentroDeGrupo.add(order.id)
             }
           }
           const cartao = (order: Order) => (
@@ -1194,9 +1204,38 @@ function AppInterno() {
               agoraBucket={agoraBucket}
               enviando={enviandoIds.has(order.id)}
               corrida={corridaDe.get(order.id)}
+              corridaEsperando={corridaEsperandoDe.has(order.id)}
               compact
             />
           )
+          // Bloco da corrida: os pedidos do mesmo entregador lado a lado, com
+          // o que falta para ele sair.
+          const cartaoOuGrupo = (order: Order, largo: boolean) => {
+            const grupo = grupoDe.get(order.id)
+            if (!grupo) return cartao(order)
+            const faltam = grupo.filter(o => !prontoParaSair(o))
+            const nome = entregadorDoPedido(order, agora)?.nome
+            return (
+              <section
+                key={`corrida-${order.id}`}
+                aria-label={`Mesmo entregador: ${grupo.length} pedidos`}
+                className="col-span-2 rounded-lg border-2 border-violet-500 bg-violet-500/10 p-2"
+              >
+                <div className="flex items-center justify-between gap-2 px-0.5 pb-2">
+                  <span className="flex items-center gap-1.5 text-sm font-black text-violet-800">
+                    <Bike size={15} className="flex-shrink-0" aria-hidden />
+                    Mesmo entregador{nome ? ` (${nome})` : ''} · {grupo.length} pedidos
+                  </span>
+                  <span className="text-xs font-bold text-violet-800">
+                    {faltam.length === 0 ? 'tudo pronto' : `falta ${faltam.map(o => `#${orderLabel(o)}`).join(', ')}`}
+                  </span>
+                </div>
+                <div className={largo ? 'grid grid-cols-2 gap-2 auto-rows-min items-start' : 'space-y-2'}>
+                  {grupo.map(cartao)}
+                </div>
+              </section>
+            )
+          }
           return (
           <div className="h-full overflow-x-auto bg-[var(--bg)] p-3">
             {/* "Novos e em preparo" com o dobro do peso das outras — a coluna
@@ -1213,7 +1252,7 @@ function AppInterno() {
               const columnOrders = column.id === 'agendados'
                 ? agendados
                 : orders
-                    .filter(order => column.statuses.includes(order.status) && !aguardandoHorario(order, agora))
+                    .filter(order => column.statuses.includes(order.status) && !aguardandoHorario(order, agora) && !dentroDeGrupo.has(order.id))
                     .sort((a, b) => compararFilaCozinha(a, b, agora))
               const ehPrep = column.id === 'prep'
               // Na coluna de preparo, quem ainda espera o aceite fica num bloco
@@ -1262,14 +1301,14 @@ function AppInterno() {
                           </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 auto-rows-min items-start">
-                          {aguardandoAceite.map(cartao)}
+                          {aguardandoAceite.map(o => cartaoOuGrupo(o, true))}
                         </div>
                       </section>
                     )}
                     {aguardandoAceite.length > 0 && aceitos.length > 0 && (
                       <p className="col-span-2 px-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)]">Em preparo · {aceitos.length}</p>
                     )}
-                    {aceitos.map(cartao)}
+                    {aceitos.map(o => cartaoOuGrupo(o, ehPrep))}
                   </div>
                 </div>
               )
