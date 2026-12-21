@@ -16,7 +16,7 @@ import { ehMarketplace, fmtMoney, KANBAN_COLUMNS, STATUS_LABELS, timeAgo, type O
 import { rankStatus } from './orderFlow'
 import { useBarcodeScanner } from './useBarcodeScanner'
 import { orderLabel } from './orderLabel'
-import { agoraServidor, aguardandoHorario, ANTECEDENCIA_DA_FILA_MIN, compararFilaCozinha, definirDiferencaRelogio, inicioDaContagem } from './orderTiming'
+import { agoraServidor, aguardandoHorario, ANTECEDENCIA_DA_FILA_MIN, compararFilaCozinha, definirDiferencaRelogio, entregadorDoPedido, inicioDaContagem } from './orderTiming'
 import type { CasoAtendente, FalhaImpressao, ResultadoImpressao, SaudeApp, ScanReadyResult, WhatsappConnectionState, WhatsappStatusConversation } from './electron-api'
 import { getEstadoAudio, loadNotificationSounds, onEstadoAudio, playCasoAlert, playDriverArrivedAlert, playMessageAlert, playOrderAlert, silenciadoAteMs, silenciarAlertas, tentarLiberarAudio } from './notification-sound'
 
@@ -268,19 +268,23 @@ function AppInterno() {
     // Som de "entregador chegou": na transição para o estágio na_loja, uma
     // vez por pedido. A primeira aparição não conta — só quando já vimos o
     // entregador antes noutro estágio.
+    // Vale para iFood e 99Food (antes só o iFood tocava).
     const novoStages = new Map<string, string>()
-    let entregadorChegou = false
+    const chegaram: Order[] = []
+    const agoraSom = agoraServidor()
     for (const order of operationalOrders) {
-      const estagio = order.ifood_driver?.estagio
+      const estagio = entregadorDoPedido(order, agoraSom)?.estagio
       if (!estagio) continue
       const anterior = driverStageRef.current.get(order.id)
-      if (estagio === 'na_loja' && anterior && anterior !== 'na_loja') entregadorChegou = true
+      if (estagio === 'na_loja' && anterior && anterior !== 'na_loja') chegaram.push(order)
       novoStages.set(order.id, estagio)
     }
     driverStageRef.current = novoStages
-    if (entregadorChegou) {
+    if (chegaram.length > 0) {
       playDriverArrivedAlert()
-      notify('Entregador do iFood chegou na loja')
+      notify(chegaram.length === 1
+        ? `Entregador chegou na loja · pedido #${orderLabel(chegaram[0])}`
+        : `Entregador chegou na loja · pedidos ${chegaram.map(o => `#${orderLabel(o)}`).join(', ')}`)
     }
   }, [notify, ackOrder])
 
@@ -1161,6 +1165,24 @@ function AppInterno() {
             .filter(order => (order.status === 'pending' || order.status === 'paid') && aguardandoHorario(order, agora))
             .sort((a, b) => Date.parse(a.scheduled_for ?? '') - Date.parse(b.scheduled_for ?? ''))
           const colunas = KANBAN_COLUMNS.filter(column => column.id !== 'agendados' || agendados.length > 0)
+          // Corridas: pedidos que saem com o mesmo entregador (grupo do iFood,
+          // ou o mesmo entregador da 99 antes de coletar). Cada cartão recebe
+          // os números dos OUTROS da corrida.
+          const porCorrida = new Map<string, Order[]>()
+          for (const order of orders) {
+            const e = entregadorDoPedido(order, agora)
+            if (!e?.rotaChave || e.estagio === 'coletou') continue
+            const lista = porCorrida.get(e.rotaChave) ?? []
+            lista.push(order)
+            porCorrida.set(e.rotaChave, lista)
+          }
+          const corridaDe = new Map<string, string>()
+          for (const lista of porCorrida.values()) {
+            if (lista.length < 2) continue
+            for (const order of lista) {
+              corridaDe.set(order.id, lista.filter(o => o.id !== order.id).map(o => orderLabel(o)).join(', '))
+            }
+          }
           const cartao = (order: Order) => (
             <OrderCard
               key={order.id}
@@ -1171,6 +1193,7 @@ function AppInterno() {
               onOpen={ackOrder}
               agoraBucket={agoraBucket}
               enviando={enviandoIds.has(order.id)}
+              corrida={corridaDe.get(order.id)}
               compact
             />
           )

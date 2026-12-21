@@ -116,6 +116,14 @@ export interface Order {
     veiculo: string | null
     pickupEtaMin?: number | null
     deliveryEtaMin?: number | null
+    /** Instante (ISO) previsto de chegada na loja — conta para baixo na tela. Ausente em servidor antigo. */
+    pickupEtaEm?: string | null
+    /** Instante (ISO) em que chegou na loja (ARRIVED_AT_ORIGIN). */
+    chegouEm?: string | null
+    /** Corrida: pedidos com a mesma chave saem com o mesmo entregador. */
+    rotaId?: string | null
+    /** Ids dos OUTROS pedidos da mesma corrida. */
+    rotaPedidos?: string[]
   }
   /** Limites por etapa do pedido próprio (min), carimbados na listagem — cor de urgência do cartão. */
   confirm_target_minutes?: number

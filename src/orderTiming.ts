@@ -239,9 +239,13 @@ const PESO_URGENCIA: Record<NivelUrgencia, number> = { atrasada: 0, aquecendo: 1
  * Ordem dos cartões DENTRO de uma coluna do kanban — a fila que a cozinha
  * ataca de cima para baixo:
  *
- *   1. Pendência primeiro — cartão ainda não reconhecido (ninguém abriu).
- *   2. Urgência — atrasada → aquecendo → fresca → sem prazo.
- *   3. Mais velho primeiro.
+ *   1. Urgência — atrasada → aquecendo → fresca → sem prazo.
+ *   2. Mais velho primeiro.
+ *
+ * "Ninguém abriu ainda" NÃO entra na ordem: abrir o cartão marca o pedido
+ * como visto, e com esse critério o cartão aberto trocava de lugar com o
+ * vizinho no exato momento do clique. Pedido que espera aceite já tem bloco
+ * próprio no topo da coluna (App.tsx), então o critério não fazia falta.
  *
  * A coluna "Concluído" (pedidos terminais) é a exceção: ali o que terminou por
  * último fica no topo, para conferir rápido o que acabou de sair.
@@ -254,10 +258,6 @@ export function compararFilaCozinha(a: FilaOrder, b: FilaOrder, agora: number = 
   if (termA && termB) {
     return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
   }
-
-  const pendA = a.acknowledged_at ? 1 : 0
-  const pendB = b.acknowledged_at ? 1 : 0
-  if (pendA !== pendB) return pendA - pendB
 
   const nA = nivelUrgencia(a, agora)
   const nB = nivelUrgencia(b, agora)
@@ -402,4 +402,116 @@ export function horaLocal(iso: string): string {
     minute: '2-digit',
     timeZone: 'America/Sao_Paulo',
   })
+}
+
+// ── Entregador de marketplace, num formato só ─────────────────────────────
+//
+// iFood e 99Food descrevem o entregador cada um do seu jeito (eventos ADR/AAO/
+// CLT + GPS num, webhook `deliveryStatus` noutro). A cozinha só quer saber
+// três coisas: ele já chegou? quanto falta? leva mais algum pedido junto?
+// `entregadorDoPedido` traduz os dois para essa resposta, e o cartão, o som
+// de chegada e o agrupamento por corrida leem só ela.
+
+export type EstagioChegada = 'a_caminho' | 'chegando' | 'na_loja' | 'coletou'
+
+export interface EntregadorInfo {
+  fonte: 'ifood' | '99food'
+  estagio: EstagioChegada
+  nome: string | null
+  /** Minutos até chegar na loja (só em a_caminho). */
+  chegaEmMin: number | null
+  /** Hora prevista de chegada (ISO), para "chega 19:42". */
+  chegaAs: string | null
+  /** Minutos desde que chegou na loja (só em na_loja). */
+  naLojaHaMin: number | null
+  /** Chave da corrida — pedidos com a mesma chave saem com o mesmo entregador. */
+  rotaChave: string | null
+}
+
+interface PedidoComEntregador extends TimingOrder {
+  ifood_driver?: {
+    estagio: 'a_caminho' | 'na_loja' | 'coletou'
+    nome: string | null
+    pickupEtaMin?: number | null
+    pickupEtaEm?: string | null
+    chegouEm?: string | null
+    rotaId?: string | null
+  } | null
+}
+
+function minutosAte(alvoMs: number, agora: number): number {
+  return Math.round((alvoMs - agora) / 60000)
+}
+
+export function entregadorDoPedido(order: PedidoComEntregador, agora: number = agoraServidor()): EntregadorInfo | null {
+  if (order.status === 'delivered' || order.status === 'cancelled') return null
+
+  const d = order.ifood_driver
+  if (order.channel === 'ifood' && d) {
+    const base = { fonte: 'ifood' as const, nome: d.nome, rotaChave: d.rotaId ? `ifood:${d.rotaId}` : null }
+    if (d.estagio === 'coletou') return { ...base, estagio: 'coletou', chegaEmMin: null, chegaAs: null, naLojaHaMin: null }
+    if (d.estagio === 'na_loja') {
+      const desde = d.chegouEm ? Date.parse(d.chegouEm) : Number.NaN
+      return { ...base, estagio: 'na_loja', chegaEmMin: null, chegaAs: null, naLojaHaMin: Number.isFinite(desde) ? Math.max(0, Math.floor((agora - desde) / 60000)) : null }
+    }
+    // Instante previsto (servidor novo) conta para baixo sozinho; sem ele, a
+    // foto em minutos do servidor antigo.
+    const alvo = d.pickupEtaEm ? Date.parse(d.pickupEtaEm) : Number.NaN
+    const chegaEmMin = Number.isFinite(alvo) ? minutosAte(alvo, agora) : (d.pickupEtaMin ?? null)
+    return {
+      ...base,
+      estagio: chegaEmMin != null && chegaEmMin <= 1 ? 'chegando' : 'a_caminho',
+      chegaEmMin: chegaEmMin != null ? Math.max(0, chegaEmMin) : null,
+      chegaAs: Number.isFinite(alvo) ? new Date(alvo).toISOString() : null,
+      naLojaHaMin: null,
+    }
+  }
+
+  if (order.channel === '99food') {
+    const payload = order.external_payload
+    if (!payload || typeof payload !== 'object') return null
+    const deliveryType = (payload as { delivery_type?: unknown }).delivery_type
+    if (deliveryType !== 1 && deliveryType !== '1') return null
+    const aoVivo = (payload as { _entrega_ao_vivo_99food?: unknown })._entrega_ao_vivo_99food
+    const dados = aoVivo && typeof aoVivo === 'object' ? aoVivo as Record<string, unknown> : null
+    if (!dados) return null // ainda sem entregador escalado
+    const estagio = numeroPositivo(dados.deliveryStatus)
+    const nome = typeof dados.riderName === 'string' && dados.riderName.trim() ? nomeCurto(dados.riderName) : null
+    const telefone = typeof dados.riderPhone === 'string' && dados.riderPhone.trim() ? dados.riderPhone.trim() : null
+    const base = { fonte: '99food' as const, nome, rotaChave: telefone && estagio != null && estagio <= 130 ? `99food:${telefone}` : null }
+    if (estagio == null || estagio >= 170) return null
+    if (estagio >= 140) return { ...base, estagio: 'coletou', chegaEmMin: null, chegaAs: null, naLojaHaMin: null }
+    if (estagio === 130) {
+      const desde = numeroPositivo(dados.naLojaDesdeEpochSec)
+      return { ...base, estagio: 'na_loja', chegaEmMin: null, chegaAs: null, naLojaHaMin: desde != null ? Math.max(0, Math.floor((agora - desde * 1000) / 60000)) : null }
+    }
+    const etaSeg = numeroPositivo(dados.riderToBEtaEpochSec)
+    const chegaEmMin = etaSeg != null ? minutosAte(etaSeg * 1000, agora) : null
+    return {
+      ...base,
+      estagio: chegaEmMin != null && chegaEmMin <= 1 ? 'chegando' : 'a_caminho',
+      chegaEmMin: chegaEmMin != null ? Math.max(0, chegaEmMin) : null,
+      chegaAs: etaSeg != null ? new Date(etaSeg * 1000).toISOString() : null,
+      naLojaHaMin: null,
+    }
+  }
+  return null
+}
+
+/** "CAUA DE SOUZA DE OLIVEIRA" → "Caua S." — o portal mostra assim, e cabe no cartão. */
+function nomeCurto(nome: string): string {
+  const partes = nome.trim().split(/\s+/).filter(Boolean)
+  const cap = (p: string) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()
+  if (partes.length <= 1) return cap(partes[0] ?? nome)
+  const ultima = partes.filter((p) => !['de', 'da', 'do', 'dos', 'das', 'e'].includes(p.toLowerCase())).slice(1)[0]
+  return ultima ? `${cap(partes[0])} ${ultima.charAt(0).toUpperCase()}.` : cap(partes[0])
+}
+
+/** Frase do entregador para a faixa do cartão. */
+export function fraseEntregador(e: EntregadorInfo): string {
+  if (e.estagio === 'na_loja') return e.naLojaHaMin != null && e.naLojaHaMin >= 1 ? `Entregador na loja há ${e.naLojaHaMin} min` : 'Entregador chegou na loja'
+  if (e.estagio === 'chegando') return 'Entregador chegando'
+  if (e.estagio === 'coletou') return 'Entregador saiu com o pedido'
+  if (e.chegaEmMin != null) return `Entregador chega em ${e.chegaEmMin} min`
+  return 'Entregador a caminho'
 }

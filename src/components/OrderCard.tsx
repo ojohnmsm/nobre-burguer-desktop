@@ -1,10 +1,10 @@
 import { memo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Printer, Clock, Phone, MapPin, MessageSquare, Store, Bike, Loader2, CalendarClock, Banknote, CircleCheck } from 'lucide-react'
+import { ChevronDown, ChevronUp, Printer, Clock, Phone, MapPin, MessageSquare, Store, Bike, Loader2, CalendarClock, Banknote, CircleCheck, Route } from 'lucide-react'
 import { Order, OrderStatus, STATUS_LABELS, PAYMENT_LABELS, fmtMoney, timeAgo , ehMarketplace, situacaoPagamento, type CobrancaMarketplace } from '../types'
 import { orderLabel } from '../orderLabel'
 import { useConfirmar } from './Confirmar'
 import { origemDoPedido, proximaEtapa } from '../orderFlow'
-import { aguardandoHorario, horaLocal, inicioDaContagem, nivelUrgencia, preparoInfo, textoEntregador, textoEntregadorCurto, textoEntrega99Food, textoEntrega99FoodCurto } from '../orderTiming'
+import { aguardandoHorario, entregadorDoPedido, fraseEntregador, horaLocal, inicioDaContagem, nivelUrgencia, preparoInfo, textoEntrega99Food, type EntregadorInfo } from '../orderTiming'
 import { observacaoSemAgendamento, rotuloCurtoAgendado } from '../agendamento'
 import canalIfood from '../assets/canais/canal-ifood.png'
 import canal99Food from '../assets/canais/canal-99food.png'
@@ -134,9 +134,15 @@ interface Props {
   compact?: boolean
   /** Mudança de etapa deste pedido em andamento: o botão fica desabilitado com andamento. */
   enviando?: boolean
+  /**
+   * Números dos OUTROS pedidos que saem com o mesmo entregador ("01013, 01014"),
+   * calculado no App sobre a lista inteira. Texto (não array) para o memo
+   * comparar por valor.
+   */
+  corrida?: string
 }
 
-function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraBucket, compact = false, enviando = false }: Props) {
+function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraBucket, compact = false, enviando = false, corrida }: Props) {
   const [open, setOpen] = useState(false)
   const confirmar = useConfirmar()
   // Trava local: entre o clique e a prop `enviando` chegar do App pode passar um
@@ -164,7 +170,7 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
   const isOld = !cozinhaConcluiu && (fim - inicio) > 30 * 60000
   const preparo = preparoInfo(order, order.prep_target_minutes ?? 0, agora)
   const urgencia = nivelUrgencia(order, agora)
-  const driver = order.ifood_driver ?? null
+  const entregador = entregadorDoPedido(order, agora)
   const proxima = proximaEtapa(order, agora)
   // Agendado esperando a hora (coluna "Agendados"): ainda não é hora de a
   // cozinha agir, então não pisca como pendente.
@@ -205,19 +211,14 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
     : urgencia === 'aquecendo' ? 'bg-amber-500/15 border border-amber-400 text-amber-600'
     : urgencia === 'fresca'    ? 'bg-green-500/10 border border-green-400 text-green-600'
     : 'text-[var(--text-muted)]'
-  // 99Food: "quem entrega" + estágio/ETA ao vivo, sem rastreio de estágio pro
-  // iFood (esse já vem de `driver`) — mesmo slot visual.
-  const entrega99Food = textoEntrega99Food(order, agora)
-  const entrega99FoodCurto = textoEntrega99FoodCurto(order, agora)
+  // 99Food sem entregador ao vivo ainda: "quem entrega" (retirada, entrega
+  // pela loja, ou a previsão inicial da 99). Com entregador, quem fala é a
+  // faixa do entregador.
+  const entrega99Food = entregador ? null : textoEntrega99Food(order, agora)
   const codigo99Food = codigoEntrega99Food(order)
-  // Selo enxuto pro card FECHADO (regra dos três segundos: ícone + até ~7
-  // caracteres, sem nome) — cópia do mesmo ajuste em app/admin/pedidos no
-  // projeto web. A frase completa (com nome) continua só no card expandido,
-  // mais abaixo — não muda.
-  const textoChipEntregador = driver ? textoEntregadorCurto(driver) : entrega99FoodCurto
-  const destaqueChipEntregador = driver
-    ? (driver.estagio === 'na_loja' || (driver.pickupEtaMin != null && driver.pickupEtaMin <= 5))
-    : (entrega99FoodCurto === 'na loja' || entrega99FoodCurto === 'chegou')
+  // A cozinha ainda não terminou? Entregador na loja com pedido em preparo é
+  // gente esperando no balcão — a faixa fica vermelha.
+  const cozinhaPronta = order.status === 'ready_to_pickup' || order.status === 'out_for_delivery'
 
   function avancar(status: OrderStatus) {
     if (enviando || cliqueEmCurso.current) return
@@ -323,18 +324,6 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
                 {origem.label.toUpperCase()}
               </span>
             )}
-            {/* Só no card fechado (compact): a versão com nome/frase inteira
-                já aparece embaixo, no não-compact e no recap expandido. */}
-            {compact && textoChipEntregador && (
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-sm font-bold flex items-center gap-1 flex-shrink-0 ${
-                destaqueChipEntregador
-                  ? 'bg-amber-500/15 text-[var(--primary)]'
-                  : 'border border-[var(--border)] text-[var(--text-muted)]'
-              }`}>
-                <Bike size={11} aria-hidden />
-                {textoChipEntregador}
-              </span>
-            )}
             {/* A etiqueta da loja só aparece quando o computador atende mais de
                 uma — com uma só, ela repetiria em todo cartão sem informar
                 nada. A cor vem do nome, então cada loja recebe sempre a mesma
@@ -354,6 +343,15 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
             )}
           </div>
           <p className="font-semibold text-sm text-[var(--text)] truncate mt-1">{order.customer_name}</p>
+          {entregador && entregador.estagio !== 'coletou' && (
+            <FaixaEntregador entregador={entregador} cozinhaPronta={cozinhaPronta} compacto={compact} />
+          )}
+          {entregador && corrida && entregador.estagio !== 'coletou' && (
+            <p className="mt-1 flex w-full items-center gap-1 rounded-md border-2 border-violet-500 bg-violet-500/10 px-2 py-1 text-[11px] font-bold text-violet-800">
+              <Route size={13} className="flex-shrink-0" aria-hidden />
+              <span>Mesmo entregador leva {corrida.split(', ').length + 1} pedidos · com {corrida}</span>
+            </p>
+          )}
           {/* Fechado também: "cobrar na entrega" atrás de um clique é o
               entregador saindo sem cobrar. */}
           {compact && resumo?.pagamento && <AvisoCobranca resumo={resumo} compacto />}
@@ -377,15 +375,6 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
                   Preparar até {horaLocal(preparo.alvoISO)} · {preparo.atrasado
                     ? `atrasado ${Math.abs(preparo.restanteMin ?? 0)}min`
                     : `faltam ${preparo.restanteMin}min`}
-                </p>
-              )}
-              {driver && (
-                <p className={`text-xs mt-0.5 flex items-center gap-1 ${
-                  driver.estagio === 'na_loja' || (driver.pickupEtaMin != null && driver.pickupEtaMin <= 5)
-                    ? 'text-[var(--primary)] font-bold' : 'text-[var(--text-muted)]'
-                }`}>
-                  <Bike size={12} className="flex-shrink-0" aria-hidden />
-                  <span className="truncate">{textoEntregador(driver)}</span>
                 </p>
               )}
               {entrega99Food && (
@@ -454,13 +443,10 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
                     : `faltam ${preparo.restanteMin}min`}
                 </span>
               )}
-              {driver && (
-                <span className={`flex items-center gap-1 ${
-                  driver.estagio === 'na_loja' || (driver.pickupEtaMin != null && driver.pickupEtaMin <= 5)
-                    ? 'text-[var(--primary)] font-bold' : 'text-[var(--text-muted)]'
-                }`}>
+              {entregador && (
+                <span className="flex items-center gap-1 text-[var(--text-muted)]">
                   <Bike size={12} className="flex-shrink-0" aria-hidden />
-                  <span>{textoEntregador(driver)}</span>
+                  <span>{entregador.nome ? `${entregador.nome} · ` : ''}{entregador.fonte === 'ifood' ? 'iFood' : '99Food'}{entregador.chegaAs && entregador.estagio !== 'na_loja' ? ` · previsto ${horaLocal(entregador.chegaAs)}` : ''}</span>
                 </span>
               )}
               {entrega99Food && (
@@ -569,6 +555,50 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
             </div>
           </div>
         </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A informação que a cozinha mais procura depois que o pedido fica pronto:
+ * quando o entregador chega. Faixa cheia, colorida pelo estágio, nos dois
+ * tamanhos de cartão — antes era um chip cinza de 10px que só ganhava cor
+ * nos últimos 5 minutos.
+ *
+ *   na loja, pedido pronto    → verde cheio  ("pode entregar")
+ *   na loja, pedido na cozinha → vermelho cheio, pulsando (alguém esperando)
+ *   chegando (≤ 1 min)         → âmbar cheio
+ *   a caminho, ≤ 5 min         → contorno âmbar
+ *   a caminho, mais longe      → contorno neutro
+ */
+function FaixaEntregador({ entregador, cozinhaPronta, compacto }: { entregador: EntregadorInfo; cozinhaPronta: boolean; compacto: boolean }) {
+  const { estagio, chegaEmMin, chegaAs } = entregador
+  const perto = estagio === 'a_caminho' && chegaEmMin != null && chegaEmMin <= 5
+  const classe =
+    estagio === 'na_loja' && !cozinhaPronta ? 'bg-red-600 text-white animate-pulse'
+    : estagio === 'na_loja' ? 'bg-green-600 text-white'
+    : estagio === 'chegando' ? 'bg-amber-500 text-black'
+    : perto ? 'border-2 border-amber-500 bg-amber-500/10 text-amber-900'
+    : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)]'
+  const ha = entregador.naLojaHaMin != null && entregador.naLojaHaMin >= 1 ? ` há ${entregador.naLojaHaMin} min` : ''
+  // No cartão fechado a bicicleta já diz "entregador": a frase encurta para
+  // o número nunca ser cortado num cartão estreito.
+  const frase = compacto
+    ? (estagio === 'na_loja' ? (cozinhaPronta ? `Na loja${ha}` : `Esperando${ha}`)
+      : estagio === 'chegando' ? 'Chegando agora'
+      : chegaEmMin != null ? `Chega em ${chegaEmMin} min`
+      : 'A caminho')
+    : estagio === 'na_loja' && !cozinhaPronta ? `Entregador esperando${ha}`
+    : fraseEntregador(entregador)
+  return (
+    <div className={`mt-1.5 flex w-full items-center justify-between gap-2 rounded-md px-2 ${compacto ? 'py-1' : 'py-1.5'} ${classe}`}>
+      <span className={`flex min-w-0 items-center gap-1.5 font-black ${compacto ? 'text-xs' : 'text-sm'}`}>
+        <Bike size={compacto ? 14 : 16} className="flex-shrink-0" aria-hidden />
+        <span className="truncate">{frase}</span>
+      </span>
+      {estagio === 'a_caminho' && chegaAs && (
+        <span className="flex-shrink-0 text-[11px] font-bold tabular-nums opacity-80">{horaLocal(chegaAs)}</span>
       )}
     </div>
   )
