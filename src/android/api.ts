@@ -2,6 +2,7 @@ import { Capacitor, CapacitorHttp, registerPlugin, type PluginListenerHandle } f
 import { Preferences } from '@capacitor/preferences'
 import { orderLabel } from '../../electron/receiptFormat'
 import type { DesktopConfigInput, EstadoConexao, FalhaImpressao, ResultadoImpressao, SaudeApp } from '../electron-api'
+import { enderecoGravado, enderecoNovo } from '../enderecoServidor'
 import { buildReceiptEscPos, paraBase64 } from './escpos'
 import type { CardapiaAndroidApi, MotivoSemImpressoras, SaudeDoBalcao } from './global'
 
@@ -131,6 +132,8 @@ async function carregarConfig() {
     const { value } = await Preferences.get({ key: CHAVE_CONFIG })
     if (value) config = { ...config, ...(JSON.parse(value) as Partial<ConfigArmazenada>) }
     if (!Array.isArray(config.connections)) config.connections = []
+    // http antigo sobe para https; o vigia nativo recebe o endereço já corrigido.
+    config.connections = config.connections.map((c) => ({ ...c, apiBaseUrl: enderecoGravado(c.apiBaseUrl ?? '', false) ?? '' }))
   } catch {
     // Config ilegível equivale a aparelho novo: a tela pede o pareamento.
   }
@@ -159,33 +162,8 @@ async function sincronizarVigia() {
   }
 }
 
-function urlValida(url: string): boolean {
-  try {
-    return ['http:', 'https:'].includes(new URL(url).protocol)
-  } catch {
-    return false
-  }
-}
-
-/**
- * Endereço novo de servidor: no tablet só https. O Android bloqueia http em
- * texto claro, e sem esta checagem a pessoa via só "não foi possível falar com
- * o servidor", sem saber por quê.
- */
-function erroDeEndereco(url: string): string | null {
-  let protocolo: string
-  try {
-    protocolo = new URL(url).protocol
-  } catch {
-    return 'Endereço inválido'
-  }
-  if (protocolo === 'http:') return 'Endereço recusado · o tablet só fala com servidor https://'
-  if (protocolo !== 'https:') return 'Endereço inválido'
-  return null
-}
-
 function getConnections(): ConnectionRecord[] {
-  return config.connections.filter((c) => c.apiBaseUrl && c.apiKey && urlValida(c.apiBaseUrl))
+  return config.connections.filter((c) => c.apiBaseUrl && c.apiKey)
 }
 
 function getConnection(connectionId?: string): ConnectionRecord | null {
@@ -684,12 +662,12 @@ function agendarVigia(atrasoMs = INTERVALO_VIGIA_MS) {
 
 // ── Conexões ──────────────────────────────────────────────────────────────
 async function adicionarConexao(apiBaseUrl: string, token: string, label?: string): Promise<{ erro?: string }> {
-  const url = apiBaseUrl.trim().replace(/\/+$/, '') || SERVIDOR_PADRAO
   const chave = token.trim()
-
   if (!chave) return { erro: 'Informe o código da loja' }
-  const erroUrl = erroDeEndereco(url)
-  if (erroUrl) return { erro: erroUrl }
+
+  const endereco = enderecoNovo(apiBaseUrl.trim().replace(/\/+$/, '') || SERVIDOR_PADRAO, false)
+  if ('erro' in endereco) return endereco
+  const { url } = endereco
   if (getConnections().some((c) => c.apiBaseUrl === url && c.apiKey === chave)) {
     return { erro: 'Esta loja já está ligada a este aparelho' }
   }
@@ -702,11 +680,11 @@ async function adicionarConexao(apiBaseUrl: string, token: string, label?: strin
 }
 
 async function parearPorCodigo(apiBaseUrl: string, codigo: string): Promise<{ erro?: string; storeName?: string | null }> {
-  const url = apiBaseUrl.trim().replace(/\/+$/, '') || SERVIDOR_PADRAO
   const code = codigo.trim().toUpperCase().replace(/[^0-9A-Z]/g, '')
 
-  const erroUrl = erroDeEndereco(url)
-  if (erroUrl) return { erro: erroUrl }
+  const endereco = enderecoNovo(apiBaseUrl.trim().replace(/\/+$/, '') || SERVIDOR_PADRAO, false)
+  if ('erro' in endereco) return endereco
+  const { url } = endereco
   if (code.length !== 8) return { erro: 'O código tem 8 caracteres' }
 
   let resposta: Resposta

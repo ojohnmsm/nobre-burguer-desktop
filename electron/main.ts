@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto'
 import { buildReceiptEscPos, buildReceiptHtml, printRawEscPos, ImpressaoAmbiguaError, prewarmHostImpressao, encerrarHostImpressao, ultimoCaminhoDeImpressao } from './escpos'
 import { orderLabel, origemLabel } from './receiptFormat'
 import { pastaDoLog, registrar } from './log'
+import { enderecoGravado, enderecoNovo } from '../src/enderecoServidor'
 
 // ── Atualização automática ────────────────────────────────────────────────
 // O instalador e o latest.yml ficam nas releases do GitHub, conforme
@@ -254,14 +255,6 @@ function encodeKey(record: ConnectionRecord, token: string) {
   delete record.apiKeyEncrypted
 }
 
-function urlValida(url: string): boolean {
-  try {
-    return ['http:', 'https:'].includes(new URL(url).protocol)
-  } catch {
-    return false
-  }
-}
-
 /**
  * Lê a lista de conexões, MIGRANDO a configuração antiga de uma loja só.
  *
@@ -300,11 +293,12 @@ function getConnections(): StoreConnection[] {
   return readConnections()
     .map((r) => ({
       id: r.id,
-      apiBaseUrl: r.apiBaseUrl?.trim().replace(/\/+$/, '') ?? '',
+      // http antigo sobe para https aqui, na leitura, como a migração acima.
+      apiBaseUrl: enderecoGravado(r.apiBaseUrl?.trim().replace(/\/+$/, '') ?? '', !app.isPackaged) ?? '',
       desktopApiKey: decodeKey(r),
       label: r.label ?? '',
     }))
-    .filter((c) => c.apiBaseUrl && c.desktopApiKey && urlValida(c.apiBaseUrl))
+    .filter((c) => c.apiBaseUrl && c.desktopApiKey)
 }
 
 /** A conexão de um id — ou a primeira, para o que ainda não é por loja. */
@@ -389,11 +383,12 @@ const SERVIDOR_PADRAO = 'https://www.cardapia.shop'
 
 /** Liga mais uma loja a este computador. */
 function adicionarConexao(apiBaseUrl: string, desktopApiKey: string, label?: string): { erro?: string } {
-  const url = apiBaseUrl.trim().replace(/\/+$/, '') || SERVIDOR_PADRAO
   const token = desktopApiKey.trim()
-
   if (!token) return { erro: 'Informe o código da loja' }
-  if (!urlValida(url)) return { erro: 'Endereço inválido' }
+
+  const endereco = enderecoNovo(apiBaseUrl.trim().replace(/\/+$/, '') || SERVIDOR_PADRAO, !app.isPackaged)
+  if ('erro' in endereco) return endereco
+  const { url } = endereco
 
   const lista = readConnections()
 
@@ -427,10 +422,11 @@ async function parearPorCodigo(
   apiBaseUrl: string,
   codigo: string
 ): Promise<{ erro?: string; storeName?: string | null }> {
-  const url = apiBaseUrl.trim().replace(/\/+$/, '') || SERVIDOR_PADRAO
   const code = codigo.trim().toUpperCase().replace(/[^0-9A-Z]/g, '')
 
-  if (!urlValida(url)) return { erro: 'Endereço inválido' }
+  const endereco = enderecoNovo(apiBaseUrl.trim().replace(/\/+$/, '') || SERVIDOR_PADRAO, !app.isPackaged)
+  if ('erro' in endereco) return endereco
+  const { url } = endereco
   if (code.length !== 8) return { erro: 'O código tem 8 caracteres' }
 
   let resposta: Response
