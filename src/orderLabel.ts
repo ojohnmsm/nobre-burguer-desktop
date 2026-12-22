@@ -8,9 +8,9 @@
  * - Pedido de marketplace (iFood, 99Food): usa o número DELE — é o que o
  *   cliente informa e o que aparece no app do lojista. Nunca o nosso
  *   sequencial (que nem é atribuído a estes pedidos).
- * - Pedido próprio: loja + sequencial, "01012" (dois dígitos de loja, três de
- *   pedido). Cresce acima de 999 em vez de reiniciar.
- * - Sem o número da loja no payload, mostra o sequencial sozinho.
+ * - Pedido próprio: o sequencial da loja, "012", o mesmo número do painel web e
+ *   da comanda. O completo, com a loja na frente ("01012"), é o que o cliente
+ *   recebe no WhatsApp: `numeroCompleto`, só no cartão aberto.
  * - Último recurso (pedido anterior ao backfill): prefixo do uuid.
  */
 
@@ -35,9 +35,14 @@ export function orderLabel(order: LabelableOrder): string {
     return order.opendelivery_display_id ?? order.id.slice(0, 8).toUpperCase()
   }
 
-  const storeNumber = order.stores?.store_number
-  if (storeNumber && order.order_number) return formatOrderNumber(storeNumber, order.order_number)
-  if (order.order_number) return String(order.order_number)
+  if (order.order_number) return String(order.order_number).padStart(3, '0')
 
   return order.id.slice(0, 8).toUpperCase()
+}
+
+/** Loja + pedido, como o cliente vê. `null` quando não há nada além do `orderLabel`. */
+export function numeroCompleto(order: LabelableOrder): string | null {
+  if (order.channel === 'ifood' || order.channel === '99food') return null
+  const storeNumber = order.stores?.store_number
+  return storeNumber && order.order_number ? formatOrderNumber(storeNumber, order.order_number) : null
 }

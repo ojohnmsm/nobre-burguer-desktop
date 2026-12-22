@@ -108,11 +108,13 @@ export function useBarcodeScanner({ ordersRef, markReady, notify, enabled }: Use
           notify(result.error, 'erro')
           return
         }
+        // O servidor devolve o número completo; o cartão mostra o curto.
+        const rotulo = pedido ? orderLabel(pedido) : result.label
         if (result.requested) {
-          notify(`Pedido #${result.label} enviado ao ${result.channel === 'ifood' ? 'iFood' : '99Food'} · aguardando confirmação`)
+          notify(`Pedido #${rotulo} enviado ao ${result.channel === 'ifood' ? 'iFood' : '99Food'} · aguardando confirmação`)
           return
         }
-        notify(`Pedido #${result.label} marcado como pronto`)
+        notify(`Pedido #${rotulo} marcado como pronto`)
       } catch {
         notify('Não deu para processar a comanda escaneada · tente ler o QR de novo', 'erro')
       } finally {

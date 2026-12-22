@@ -1,7 +1,7 @@
 import { memo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, Printer, Clock, Phone, MapPin, MessageSquare, Store, Bike, Loader2, CalendarClock, Banknote, CircleCheck } from 'lucide-react'
 import { Order, OrderStatus, STATUS_LABELS, PAYMENT_LABELS, fmtMoney, timeAgo , ehMarketplace, situacaoPagamento, type CobrancaMarketplace } from '../types'
-import { orderLabel } from '../orderLabel'
+import { numeroCompleto, orderLabel } from '../orderLabel'
 import { useConfirmar } from './Confirmar'
 import { origemDoPedido, proximaEtapa } from '../orderFlow'
 import { aguardandoHorario, entregadorDoPedido, fraseEntregador, horaLocal, inicioDaContagem, nivelUrgencia, preparoInfo, textoEntrega99Food, type EntregadorInfo } from '../orderTiming'
@@ -498,6 +498,7 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
               </p>
             )}
             <p className="flex items-center gap-1"><Phone size={10} /> {order.customer_phone}</p>
+            {numeroCompleto(order) && <p>Número que o cliente vê: {numeroCompleto(order)}</p>}
             {isIfood && order.ifood_pickup_code && (
               <p className="text-[var(--text)]">
                 <span className="font-bold">Código de coleta:</span>{' '}

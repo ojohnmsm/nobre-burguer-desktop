@@ -23,11 +23,8 @@ export function orderLabel(order: LabelableOrder): string {
   if (order.channel === '99food') {
     return order.opendelivery_display_id ?? order.id.slice(0, 8).toUpperCase()
   }
-  const storeNumber = order.stores?.store_number
-  if (storeNumber && order.order_number) {
-    return `${String(storeNumber).padStart(2, '0')}${String(order.order_number).padStart(3, '0')}`
-  }
-  if (order.order_number) return String(order.order_number)
+  // Sem o prefixo da loja: o papel tem que bater com o cartão da tela.
+  if (order.order_number) return String(order.order_number).padStart(3, '0')
   return order.id.slice(0, 8).toUpperCase()
 }
 

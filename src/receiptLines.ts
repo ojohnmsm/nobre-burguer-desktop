@@ -81,6 +81,22 @@ function rotuloPagamento(order: ReceiptOrder): string {
   return order.card_on_delivery ? `${base} (NA ENTREGA)` : base
 }
 
+/** "31980012778" vira "(31) 98001-2778". A central do iFood vem com ramal e fica como veio. */
+function telefoneNaComanda(order: ReceiptOrder): string {
+  const cru = ascii(order.customer_phone).trim()
+  if (order.channel === 'ifood') return cru
+  let digitos = cru.replace(/\D/g, '')
+  if (digitos.length > 11 && digitos.startsWith('55')) digitos = digitos.slice(2)
+  return digitos.length === 10 || digitos.length === 11
+    ? `(${digitos.slice(0, 2)}) ${digitos.slice(2, -4)}-${digitos.slice(-4)}`
+    : cru
+}
+
+const FORMA_NA_PORTA: Record<string, string> = {
+  cash: 'EM DINHEIRO', credit_card: 'NO CARTAO DE CREDITO', debit_card: 'NO CARTAO DE DEBITO',
+  meal_voucher: 'NO VALE REFEICAO', food_voucher: 'NO VALE ALIMENTACAO',
+}
+
 export type ReceiptOrder = Record<string, unknown>
 
 interface IfoodPayload {
@@ -147,7 +163,7 @@ export function buildReceiptLines(
     out.push(ln(`Codigo de coleta: ${ascii(order.ifood_pickup_code)}`, { bold: true }))
   }
   out.push(ln(ascii(order.customer_name)))
-  out.push(ln(ascii(order.customer_phone)))
+  out.push(ln(telefoneNaComanda(order)))
   if (nPedidosCliente !== null) {
     out.push(ln(
       nPedidosCliente <= 0
@@ -233,7 +249,16 @@ export function buildReceiptLines(
     }
   } else {
     out.push(ln(row('Subtotal', R(order.subtotal_cents as number))))
-    out.push(ln(row(isPickup ? 'Retirada' : 'Entrega', R(order.delivery_fee_cents as number))))
+    const taxa = Number(order.delivery_fee_cents) || 0
+    if (!isPickup || taxa > 0) out.push(ln(row(isPickup ? 'Retirada' : 'Entrega', R(taxa))))
+    // A conta tem que fechar no papel: o que falta entre itens + entrega e o
+    // total é desconto (promoção, cupom, saldo). No marketplace a diferença é
+    // outra coisa (taxa dele, repasse), e quem explica é o resumo acima.
+    const diferenca = (Number(order.subtotal_cents) || 0) + taxa - (Number(order.total_cents) || 0)
+    if (!isIfood && order.channel !== '99food') {
+      if (diferenca > 0) out.push(ln(row('Desconto', '-' + R(diferenca))))
+      if (diferenca < 0) out.push(ln(row('Acrescimo', R(-diferenca))))
+    }
     out.push(ln(dbl))
     out.push(ln(row('TOTAL', R(order.total_cents as number)), { bold: true }))
     out.push(ln(dbl))
@@ -253,11 +278,18 @@ export function buildReceiptLines(
     if (order.status === 'awaiting_payment') {
       out.push(ln('*** AGUARDANDO PAGAMENTO ***', { center: true, bold: true }))
     } else if (cobraNaPorta) {
-      out.push(ln(`*** COBRAR ${isPickup ? 'NA RETIRADA' : 'NA ENTREGA'}: ${R(order.total_cents as number)} ***`, { center: true, bold: true }))
+      // Em duas linhas, como no marketplace: numa só passava de 32 colunas e a
+      // bobina de 58 mm partia o valor no meio.
+      out.push(ln(`COBRAR ${R(order.total_cents as number)}`, { center: true, bold: true, double: true }))
+      const forma = FORMA_NA_PORTA[String(order.payment_method)] ?? ''
+      for (const l of wrap(`${forma} ${isPickup ? 'NA RETIRADA' : 'NA ENTREGA'}`)) out.push(ln(l, { center: true, bold: true }))
     } else {
       out.push(ln('*** PAGO - NAO COBRAR ***', { center: true, bold: true }))
     }
-    if (order.change_for_cents) out.push(ln(`Troco para: ${R(order.change_for_cents as number)}`))
+    const troco = order.change_for_cents ? Number(order.change_for_cents) - Number(order.total_cents) : 0
+    if (cobraNaPorta && troco > 0) {
+      for (const l of wrap(`${isPickup ? 'SEPARAR' : 'LEVAR'} TROCO DE ${R(troco)} (PAGA COM ${R(order.change_for_cents as number)})`)) out.push(ln(l, { center: true, bold: true }))
+    }
   }
   // Sem a linha "AGENDADO PARA ..." que o servidor punha na observação: o
   // horário já saiu em destaque lá em cima.
