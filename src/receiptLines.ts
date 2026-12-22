@@ -191,7 +191,10 @@ export function buildReceiptLines(
         for (const o of g.selectedOptions) out.push(ln(`  + ${ascii(o.name)}`))
       }
     }
-    if (item.notes) out.push(ln(`  obs: ${ascii(item.notes)}`, { bold: true }))
+    // O cliente escreve até 140 letras no cardápio ("sem cebola, ponto bem
+    // passado"): quebra por palavra. Numa linha só a impressora parte a palavra
+    // no meio e a cozinha lê "sem ceb".
+    if (item.notes) for (const l of wrap(`OBS: ${item.notes as string}`)) out.push(ln(l, { bold: true }))
   }
 
   out.push(ln(div))

@@ -470,7 +470,7 @@ function OrderCardImpl({ order, onStatus, onPrint, onCancelIfood, onOpen, agoraB
                   </p>
                 ))}
                 {item.notes && (
-                  <p className="text-[11px] text-[var(--primary)] pl-3">obs: {item.notes}</p>
+                  <p className="pl-3 text-sm font-semibold text-[var(--text)]">Obs.: {item.notes}</p>
                 )}
               </div>
             ))}
