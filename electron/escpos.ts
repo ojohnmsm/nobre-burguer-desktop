@@ -284,9 +284,13 @@ const JOB_ERRO_RE = /^CARDAPIA_JOB_([0-9a-f-]+)_ERRO:(.*)$/
 
 const jobsPendentes = new Map<string, { resolve: () => void; reject: (erro: Error) => void }>()
 
-/** Aspas simples dobradas — o jeito do PowerShell escapar dentro de string com aspas simples. */
+/**
+ * Aspas simples dobradas — o jeito do PowerShell escapar dentro de string com
+ * aspas simples. As curvas entram porque ele também fecha a string com elas, e o
+ * nome da impressora vem de fora.
+ */
 function escaparPs(valor: string): string {
-  return valor.replace(/'/g, "''")
+  return valor.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')
 }
 
 const HOST_SCRIPT_INICIAL = `
