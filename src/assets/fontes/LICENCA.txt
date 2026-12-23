@@ -1,0 +1,6 @@
+Sofia Sans e Sofia Sans Extra Condensed
+Copyright 2019 The Sofia Sans Project Authors (https://github.com/lettersoup/Sofia-Sans)
+
+Licenciadas pela SIL Open Font License, versao 1.1 (https://openfontlicense.org).
+Arquivos: subconjunto latino, peso variavel, do Google Fonts. Embutidas no
+pacote porque o balcao tem de abrir sem internet.

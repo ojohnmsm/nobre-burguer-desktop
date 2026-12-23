@@ -10,7 +10,7 @@
  *
  * Só rótulo: o valor gravado em `orders.channel` não muda (`web`, `balcao`...).
  * Sem as imagens do web: aqui os logos são importados pelo bundler
- * (components/OrderCard.tsx).
+ * (components/pecas.tsx).
  *
  * Arquivo PURO (sem React, sem Electron): é lido pelo renderer, pelo processo
  * principal e pelo app Android.
