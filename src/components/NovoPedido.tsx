@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2, Minus, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react'
+import { Minus, Plus } from 'lucide-react'
 import {
   fmtMoney,
   PAYMENT_METHODS_BALCAO,
@@ -10,6 +10,7 @@ import {
 } from '../types'
 import type { PedidoBalcaoInput } from '../electron-api'
 import { useConfirmar } from './Confirmar'
+import { AreaDeTexto, Botao, BotaoIcone, Campo, Entrada, Escolha, Folha, Selecao, TopoDaTela } from './pecas'
 
 /** Linha do carrinho com observação própria (o tipo compartilhado ainda não tem `notes`). */
 type ItemCarrinho = CarrinhoItem & { notes?: string | null }
@@ -129,90 +130,76 @@ function EscolhaProdutoModal({
     })
   }
 
+  const total = precoEstimado(produto, variationId, produto.gruposComplemento.map((g) => ({
+    groupId: g.id, groupNome: g.nome, optionIds: selecoes[g.id] ?? [], opcoesNomes: [],
+  })), []) * quantidade
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
-      <div
-        className="bg-[var(--card)] border border-[var(--border)] rounded-xl w-full max-w-md max-h-[85vh] overflow-y-auto p-4 space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="font-semibold text-[var(--text)]">{produto.nome}</h3>
-          <button onClick={onClose} aria-label="Fechar" className="p-2.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--border-light)]">
-            <X size={16} />
-          </button>
-        </div>
+    <Folha
+      titulo={produto.nome}
+      onFechar={onClose}
+      rodape={
+        <>
+          <Quantidade valor={quantidade} onMenos={() => setQuantidade((q) => Math.max(1, q - 1))} onMais={() => setQuantidade((q) => q + 1)} />
+          <Botao variante="primario" grande className="flex-1" falta={gruposIncompletos.length > 0 ? `Falta escolher: ${gruposIncompletos[0].nome}` : null} onClick={confirmar}>
+            Adicionar, {fmtMoney(total)}
+          </Botao>
+        </>
+      }
+    >
+      {produto.variacoes.length > 0 && (
+        <fieldset className="mb-6">
+          <legend className="mb-1 text-secao font-bold">Tamanho</legend>
+          {produto.variacoes.map((v) => (
+            <LinhaDeEscolha key={v.id} tipo="radio" nome="variacao" marcado={variationId === v.id} onMudar={() => setVariationId(v.id)} rotulo={v.nome} preco={fmtMoney(v.precoCents)} />
+          ))}
+        </fieldset>
+      )}
 
-        {produto.variacoes.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">Tamanho</p>
-            {produto.variacoes.map((v) => (
-              <label key={v.id} className="flex items-center justify-between gap-2 bg-[var(--surface)] border border-[var(--border)] rounded-lg px-3 py-2 text-sm cursor-pointer">
-                <span className="flex items-center gap-2">
-                  <input type="radio" name="variacao" checked={variationId === v.id} onChange={() => setVariationId(v.id)} className="accent-[var(--primary)]" />
-                  {v.nome}
-                </span>
-                <span className="text-[var(--text-muted)]">{fmtMoney(v.precoCents)}</span>
-              </label>
-            ))}
-          </div>
-        )}
+      {produto.gruposComplemento.map((grupo) => (
+        <fieldset key={grupo.id} className="mb-6">
+          <legend className="mb-1 text-secao font-bold">{grupo.nome}</legend>
+          <p className="mb-1 text-grafite-medio">
+            {grupo.minSelections > 0 ? (grupo.minSelections === 1 ? 'Escolha 1' : `Escolha pelo menos ${grupo.minSelections}`) : 'Opcional'}
+            {grupo.maxSelections > 1 && grupo.maxSelections !== grupo.minSelections ? `, até ${grupo.maxSelections}` : ''}
+          </p>
+          {grupo.options.map((opcao) => (
+            <LinhaDeEscolha
+              key={opcao.id}
+              tipo={grupo.maxSelections === 1 ? 'radio' : 'checkbox'}
+              nome={grupo.id}
+              marcado={(selecoes[grupo.id] ?? []).includes(opcao.id)}
+              onMudar={() => alternarOpcao(grupo.id, opcao.id, grupo.maxSelections)}
+              rotulo={opcao.nome}
+              preco={opcao.precoCents > 0 ? `mais ${fmtMoney(opcao.precoCents)}` : 'sem custo'}
+            />
+          ))}
+        </fieldset>
+      ))}
 
-        {produto.gruposComplemento.map((grupo) => (
-          <div key={grupo.id} className="space-y-1.5">
-            <p className="text-xs font-semibold text-[var(--text-muted)]">
-              {grupo.nome}
-              {grupo.minSelections > 0 && <span className="text-[var(--danger)]"> · obrigatório</span>}
-              {grupo.maxSelections > 1 && <span> · até {grupo.maxSelections}</span>}
-            </p>
-            {grupo.options.map((opcao) => (
-              <label key={opcao.id} className="flex items-center justify-between gap-2 bg-[var(--surface)] border border-[var(--border)] rounded-lg px-3 py-2 text-sm cursor-pointer">
-                <span className="flex items-center gap-2">
-                  <input
-                    type={grupo.maxSelections === 1 ? 'radio' : 'checkbox'}
-                    name={grupo.id}
-                    checked={(selecoes[grupo.id] ?? []).includes(opcao.id)}
-                    onChange={() => alternarOpcao(grupo.id, opcao.id, grupo.maxSelections)}
-                    className="accent-[var(--primary)]"
-                  />
-                  {opcao.nome}
-                </span>
-                <span className="text-[var(--text-muted)]">{opcao.precoCents > 0 ? `+${fmtMoney(opcao.precoCents)}` : 'grátis'}</span>
-              </label>
-            ))}
-          </div>
-        ))}
+      <Campo rotulo="Observação deste item">
+        {(ligacao) => <Entrada {...ligacao} value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Por exemplo, sem cebola" maxLength={140} />}
+      </Campo>
+    </Folha>
+  )
+}
 
-        <label className="block text-xs font-semibold text-[var(--text-muted)]">
-          Observação do item
-          <input
-            value={observacao}
-            onChange={(e) => setObservacao(e.target.value)}
-            placeholder="Ex.: sem cebola"
-            maxLength={140}
-            className="mt-1.5 w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm font-normal text-[var(--text)] placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]"
-          />
-        </label>
+function LinhaDeEscolha({ tipo, nome, marcado, onMudar, rotulo, preco }: { tipo: 'radio' | 'checkbox'; nome: string; marcado: boolean; onMudar: () => void; rotulo: string; preco: string }) {
+  return (
+    <label className="flex min-h-12 cursor-pointer items-center gap-3 border-b border-linha py-2 hover:bg-azulejo">
+      <input type={tipo} name={nome} checked={marcado} onChange={onMudar} className="h-5 w-5 shrink-0 accent-verde" />
+      <span className={`min-w-0 flex-1 ${marcado ? 'font-semibold' : ''}`}>{rotulo}</span>
+      <span className="shrink-0">{preco}</span>
+    </label>
+  )
+}
 
-        <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--border-light)]">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setQuantidade((q) => Math.max(1, q - 1))} aria-label="Menos um" className="w-10 h-10 flex items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--border-light)]">
-              <Minus size={14} />
-            </button>
-            <span className="w-6 text-center font-semibold">{quantidade}</span>
-            <button onClick={() => setQuantidade((q) => q + 1)} aria-label="Mais um" className="w-10 h-10 flex items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--border-light)]">
-              <Plus size={14} />
-            </button>
-          </div>
-          <button
-            onClick={confirmar}
-            disabled={gruposIncompletos.length > 0}
-            aria-label="Adicionar ao carrinho"
-            className="bg-[var(--primary)] hover:bg-[var(--primary-hover)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--primary-fg)] font-semibold rounded-xl px-5 py-2.5 text-sm transition-colors"
-          >
-            Adicionar
-          </button>
-        </div>
-      </div>
+function Quantidade({ valor, onMenos, onMais, de }: { valor: number; onMenos: () => void; onMais: () => void; de?: string }) {
+  return (
+    <div className="flex items-center rounded border border-campo">
+      <BotaoIcone rotulo={de ? `Tirar um ${de}` : 'Menos um'} onClick={onMenos}><Minus size={20} aria-hidden /></BotaoIcone>
+      <span className="w-8 text-center text-[1.125rem] font-bold" aria-live="polite">{valor}</span>
+      <BotaoIcone rotulo={de ? `Mais um ${de}` : 'Mais um'} onClick={onMais}><Plus size={20} aria-hidden /></BotaoIcone>
     </div>
   )
 }
@@ -265,8 +252,8 @@ export function NovoPedido({ stores, onPedidoCriado }: Props) {
     if (novaId === connectionId) return
     if (carrinho.length > 0) {
       const ok = await confirmar({
-        titulo: 'Trocar de loja e esvaziar o carrinho?',
-        descricao: 'Os itens do carrinho são do cardápio da loja atual e não valem na outra.',
+        titulo: 'Trocar de loja e esvaziar o pedido?',
+        descricao: 'Os itens escolhidos são do cardápio desta loja e não valem na outra.',
         confirmarRotulo: 'Trocar e esvaziar',
         cancelarRotulo: 'Manter loja',
         perigo: true,
@@ -366,19 +353,19 @@ export function NovoPedido({ stores, onPedidoCriado }: Props) {
   async function fecharPedido() {
     if (envioEmCurso.current) return
     setErroEnvio('')
-    if (carrinho.length === 0) { setErroEnvio('Não deu para fechar o pedido · o carrinho está vazio'); return }
-    if (nome.trim().length < 2) { setErroEnvio('Não deu para fechar o pedido · falta o nome do cliente'); return }
+    if (carrinho.length === 0) { setErroEnvio('O pedido está vazio. Toque num produto para adicionar.'); return }
+    if (nome.trim().length < 2) { setErroEnvio('Falta o nome do cliente.'); return }
     const telefoneDigitos = telefone.replace(/\D/g, '')
-    if (telefoneDigitos.length < 10) { setErroEnvio('Não deu para fechar o pedido · o telefone precisa do DDD'); return }
+    if (telefoneDigitos.length < 10) { setErroEnvio('Falta o telefone com DDD.'); return }
     if (fulfillmentType === 'delivery') {
-      if (cep.replace(/\D/g, '').length !== 8) { setErroEnvio('Não deu para fechar o pedido · o CEP precisa de 8 números'); return }
-      if (endereco.trim().length < 2 || numero.trim().length < 1) { setErroEnvio('Não deu para fechar o pedido · falta o endereço ou o número'); return }
+      if (cep.replace(/\D/g, '').length !== 8) { setErroEnvio('O CEP precisa ter 8 números.'); return }
+      if (endereco.trim().length < 2 || numero.trim().length < 1) { setErroEnvio('Falta a rua ou o número da entrega.'); return }
     }
     const trocoCents = paymentMethod === 'cash' && changeFor.trim()
       ? Math.round(Number(changeFor.replace(',', '.')) * 100)
       : null
     if (trocoCents != null && (!Number.isFinite(trocoCents) || trocoCents <= 0)) {
-      setErroEnvio('Não deu para fechar o pedido · o valor do troco não é um número')
+      setErroEnvio('O troco precisa ser um valor em reais, como 50 ou 50,00.')
       return
     }
 
@@ -412,7 +399,7 @@ export function NovoPedido({ stores, onPedidoCriado }: Props) {
       onPedidoCriado({ orderId: res.orderId, totalCents: res.totalCents })
       limparFormulario()
     } catch {
-      setErroEnvio('Não deu para fechar o pedido · sem resposta do servidor. Confira a fila antes de tentar de novo.')
+      setErroEnvio('O servidor não respondeu e o pedido pode ter entrado. Confira em Pedidos antes de tentar de novo.')
     } finally {
       envioEmCurso.current = false
       setEnviando(false)
@@ -420,169 +407,133 @@ export function NovoPedido({ stores, onPedidoCriado }: Props) {
   }
 
   return (
-    <div className="h-full overflow-hidden flex">
+    <div className="flex h-full overflow-hidden text-base">
       {/* Cardápio */}
-      <div className="flex-1 flex flex-col overflow-hidden border-r border-[var(--border)]">
-        <div className="p-3 space-y-2 border-b border-[var(--border)] flex-shrink-0">
-          {stores.length > 1 && (
-            <select
-              value={connectionId}
-              onChange={(e) => void trocarLoja(e.target.value)}
-              aria-label="Loja do pedido"
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--primary)]"
-            >
-              {stores.map((s) => (
-                <option key={s.id} value={s.id}>{s.storeName ?? 'Loja'}</option>
-              ))}
-            </select>
-          )}
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-xmuted)]" />
-            <input
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar produto"
-              aria-label="Buscar produto"
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl pl-9 pr-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]"
-            />
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="shrink-0 border-b border-linha px-4 pb-2 pt-4">
+          <TopoDaTela titulo="Novo pedido" />
+          <div className="flex flex-wrap gap-2">
+            {stores.length > 1 && (
+              <Selecao value={connectionId} onChange={(e) => void trocarLoja(e.target.value)} aria-label="Loja do pedido" className="!w-auto font-semibold">
+                {stores.map((s) => <option key={s.id} value={s.id}>{s.storeName ?? 'Loja'}</option>)}
+              </Selecao>
+            )}
+            <Entrada type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar produto" aria-label="Buscar produto" className="min-w-0 flex-1 basis-48" />
           </div>
-          {!buscaAtiva && (
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
-              {categorias.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => setCategoriaAtivaId(c.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                    categoriaAtivaId === c.id ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
-                  }`}
-                >
-                  {c.nome}
-                </button>
-              ))}
+          {!buscaAtiva && categorias.length > 0 && (
+            <div className="-mx-1 mt-1 flex gap-1 overflow-x-auto px-1" role="group" aria-label="Categorias">
+              {categorias.map((c) => {
+                const ativa = categoriaAtivaId === c.id
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-pressed={ativa}
+                    onClick={() => setCategoriaAtivaId(c.id)}
+                    className={`foco-dentro min-h-12 shrink-0 whitespace-nowrap border-b-4 px-2.5 transition-colors ${ativa ? 'border-verde font-bold text-verde' : 'border-transparent hover:bg-azulejo'}`}
+                  >
+                    {c.nome}
+                  </button>
+                )
+              })}
             </div>
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+        <div className="flex-1 overflow-y-auto px-4 pb-4">
           {carregando ? (
-            <p className="text-center py-8 text-[var(--text-muted)] flex items-center justify-center gap-2 text-sm"><Loader2 size={14} className="animate-spin" /> Carregando o cardápio…</p>
+            <p className="py-6">Carregando o cardápio.</p>
           ) : erroCatalogo ? (
-            <p className="text-center py-8 text-[var(--danger)] text-sm">{erroCatalogo}</p>
+            <p className="py-6 font-semibold text-perigo">Não deu para carregar o cardápio: {erroCatalogo}</p>
           ) : produtosExibidos.length === 0 ? (
-            <p className="text-center py-8 text-[var(--text-xmuted)] text-sm">Nenhum produto com esse nome.</p>
+            <p className="py-6">{buscaAtiva ? `Nenhum produto com "${busca.trim()}". Confira a grafia ou limpe a busca.` : 'Nenhum produto ativo nesta loja. Cadastre no painel, em Cardápio.'}</p>
           ) : (
-            produtosExibidos.map((p) => (
-              <button
-                key={p.id}
-                onClick={() => abrirEscolha(p)}
-                className="w-full flex items-center justify-between gap-3 bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 text-left hover:border-[var(--primary)] transition-colors"
-              >
-                <span className="text-sm font-medium text-[var(--text)]">{p.nome}</span>
-                <span className="text-sm text-[var(--text-muted)] flex-shrink-0">
-                  {p.variacoes.length > 0 ? `a partir de ${fmtMoney(Math.min(...p.variacoes.map((v) => v.precoCents)))}` : fmtMoney(p.precoCents)}
-                </span>
-              </button>
-            ))
+            <ul className="gap-x-8 min-[1200px]:grid min-[1200px]:grid-cols-2">
+              {produtosExibidos.map((p) => (
+                <li key={p.id} className="border-b border-linha">
+                  <button type="button" onClick={() => abrirEscolha(p)} className="foco-dentro flex min-h-14 w-full items-center justify-between gap-4 px-1 py-2 text-left hover:bg-azulejo">
+                    <span className="min-w-0 text-[1.125rem] font-semibold">{p.nome}</span>
+                    <span className="shrink-0">
+                      {p.variacoes.length > 0 ? `a partir de ${fmtMoney(Math.min(...p.variacoes.map((v) => v.precoCents)))}` : fmtMoney(p.precoCents)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </div>
 
-      {/* Carrinho + checkout */}
-      <div className="w-96 flex-shrink-0 flex flex-col overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-3 space-y-2">
-          <h3 className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wide flex items-center gap-1.5">
-            <ShoppingCart size={13} /> Carrinho
-          </h3>
+      {/* O pedido sendo montado */}
+      <div className="flex w-[clamp(20rem,36vw,28rem)] shrink-0 flex-col overflow-hidden border-l border-linha bg-azulejo">
+        <div className="flex-1 overflow-y-auto px-4 py-4">
           {carrinho.length === 0 ? (
-            <p className="text-xs text-[var(--text-xmuted)] py-4 text-center">Toque num produto para adicionar ao pedido.</p>
+            <p>Toque num produto para começar o pedido.</p>
           ) : (
-            carrinho.map((item) => (
-              <div key={item.chave} className="bg-[var(--surface)] border border-[var(--border)] rounded-xl p-3 space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--text)] truncate">{item.productNome}{item.variationNome ? ` — ${item.variationNome}` : ''}</p>
-                    {item.addonSelections.length > 0 && (
-                      <p className="text-[11px] text-[var(--text-muted)] truncate">{item.addonSelections.flatMap((a) => a.opcoesNomes).join(', ')}</p>
-                    )}
+            <ul>
+              {carrinho.map((item) => (
+                <li key={item.chave} className="border-b border-linha py-3 first:pt-0">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="min-w-0 break-words text-[1.125rem] font-bold">{item.productNome}{item.variationNome ? `, ${item.variationNome}` : ''}</p>
+                    <span className="shrink-0 font-semibold">{fmtMoney(item.precoUnitarioEstimadoCents * item.quantity)}</span>
                   </div>
-                  <button onClick={() => alterarQuantidade(item.chave, -item.quantity)} aria-label={`Remover ${item.productNome}`} className="p-2.5 rounded-lg text-[var(--text-xmuted)] hover:bg-red-500/10 hover:text-[var(--danger)] flex-shrink-0">
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-                <input
-                  value={item.notes ?? ''}
-                  onChange={(e) => alterarObservacao(item.chave, e.target.value)}
-                  placeholder="Observação do item (ex.: sem cebola)"
-                  aria-label={`Observação de ${item.productNome}`}
-                  maxLength={140}
-                  className="w-full bg-[var(--card)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]"
-                />
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <button onClick={() => alterarQuantidade(item.chave, -1)} aria-label="Menos um" className="w-9 h-9 flex items-center justify-center rounded-md border border-[var(--border)] hover:bg-[var(--border-light)]">
-                      <Minus size={11} />
-                    </button>
-                    <span className="w-5 text-center text-sm font-semibold">{item.quantity}</span>
-                    <button onClick={() => alterarQuantidade(item.chave, 1)} aria-label="Mais um" className="w-9 h-9 flex items-center justify-center rounded-md border border-[var(--border)] hover:bg-[var(--border-light)]">
-                      <Plus size={11} />
-                    </button>
+                  {item.addonSelections.length > 0 && <p>{item.addonSelections.flatMap((a) => a.opcoesNomes).join(', ')}</p>}
+                  <Entrada
+                    value={item.notes ?? ''}
+                    onChange={(e) => alterarObservacao(item.chave, e.target.value)}
+                    placeholder="Observação deste item"
+                    aria-label={`Observação de ${item.productNome}`}
+                    maxLength={140}
+                    className="mt-2"
+                  />
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <div className="bg-white"><Quantidade de={item.productNome} valor={item.quantity} onMenos={() => alterarQuantidade(item.chave, -1)} onMais={() => alterarQuantidade(item.chave, 1)} /></div>
+                    <Botao variante="fantasma" aria-label={`Remover ${item.productNome}`} onClick={() => alterarQuantidade(item.chave, -item.quantity)}>Remover</Botao>
                   </div>
-                  <span className="text-sm font-semibold text-[var(--text)]">{fmtMoney(item.precoUnitarioEstimadoCents * item.quantity)}</span>
-                </div>
-              </div>
-            ))
+                </li>
+              ))}
+            </ul>
           )}
 
-          {carrinho.length > 0 && (
-            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-light)] text-sm font-bold text-[var(--text)]">
-              <span>{fulfillmentType === 'delivery' ? 'Subtotal, sem a taxa de entrega' : 'Subtotal estimado'}</span>
-              <span>{fmtMoney(subtotalCents)}</span>
-            </div>
-          )}
-
-          <div className="pt-3 space-y-2.5 border-t border-[var(--border-light)]">
-            <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do cliente"
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]" />
-            <input value={telefone} onChange={(e) => setTelefone(e.target.value)} placeholder="Telefone (com DDD)"
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]" />
-
-            <div className="flex gap-1.5">
-              <button onClick={() => setFulfillmentType('pickup')} aria-pressed={fulfillmentType === 'pickup'} className={`flex-1 min-h-11 py-2 rounded-lg text-xs font-semibold ${fulfillmentType === 'pickup' ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)]'}`}>Retirada</button>
-              <button onClick={() => setFulfillmentType('delivery')} aria-pressed={fulfillmentType === 'delivery'} className={`flex-1 min-h-11 py-2 rounded-lg text-xs font-semibold ${fulfillmentType === 'delivery' ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)]'}`}>Entrega</button>
-            </div>
-
+          <div className="space-y-4 pt-5">
+            <Campo rotulo="Nome do cliente">{(l) => <Entrada {...l} value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="off" />}</Campo>
+            <Campo rotulo="Telefone com DDD">{(l) => <Entrada {...l} inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} autoComplete="off" />}</Campo>
+            <Escolha
+              className="bg-white"
+              rotulo="Como o cliente recebe"
+              valor={fulfillmentType}
+              onMudar={setFulfillmentType}
+              opcoes={[{ valor: 'pickup', rotulo: 'Retirada' }, { valor: 'delivery', rotulo: 'Entrega' }]}
+            />
             {fulfillmentType === 'delivery' && (
-              <div className="grid grid-cols-2 gap-2">
-                <input value={cep} onChange={(e) => setCep(e.target.value)} placeholder="CEP" className="col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]" />
-                <input value={endereco} onChange={(e) => setEndereco(e.target.value)} placeholder="Endereço" className="col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]" />
-                <input value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="Número" className="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]" />
-                <input value={complemento} onChange={(e) => setComplemento(e.target.value)} placeholder="Complemento" className="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]" />
+              <div className="grid grid-cols-2 gap-3">
+                <Campo rotulo="CEP" className="col-span-2">{(l) => <Entrada {...l} inputMode="numeric" value={cep} onChange={(e) => setCep(e.target.value)} autoComplete="off" />}</Campo>
+                <Campo rotulo="Rua" className="col-span-2">{(l) => <Entrada {...l} value={endereco} onChange={(e) => setEndereco(e.target.value)} autoComplete="off" />}</Campo>
+                <Campo rotulo="Número">{(l) => <Entrada {...l} value={numero} onChange={(e) => setNumero(e.target.value)} autoComplete="off" />}</Campo>
+                <Campo rotulo="Complemento">{(l) => <Entrada {...l} value={complemento} onChange={(e) => setComplemento(e.target.value)} placeholder="Opcional" autoComplete="off" />}</Campo>
               </div>
             )}
-
-            <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--primary)]">
-              {PAYMENT_METHODS_BALCAO.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
+            <Campo rotulo="Pagamento">
+              {(l) => (
+                <Selecao {...l} value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+                  {PAYMENT_METHODS_BALCAO.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                </Selecao>
+              )}
+            </Campo>
             {paymentMethod === 'cash' && (
-              <input value={changeFor} onChange={(e) => setChangeFor(e.target.value)} placeholder="Troco para quanto? (opcional)"
-                className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]" />
+              <Campo rotulo="Troco para quanto">{(l) => <Entrada {...l} inputMode="decimal" value={changeFor} onChange={(e) => setChangeFor(e.target.value)} placeholder="Opcional" />}</Campo>
             )}
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Observações do pedido (opcional)" rows={2}
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)] resize-none" />
+            <Campo rotulo="Observação do pedido">{(l) => <AreaDeTexto {...l} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Opcional" rows={2} />}</Campo>
           </div>
         </div>
 
-        <div className="p-3 border-t border-[var(--border)] flex-shrink-0 space-y-2">
-          {erroEnvio && <p className="text-[var(--danger)] text-xs bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">{erroEnvio}</p>}
-          <button
-            onClick={() => void fecharPedido()}
-            disabled={enviando || carrinho.length === 0}
-            aria-label="Fechar pedido"
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-sm transition-colors bg-[var(--primary)] hover:bg-[var(--primary-hover)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--primary-fg)]"
-          >
-            {enviando ? <><Loader2 size={15} className="animate-spin" /> Enviando o pedido…</> : fulfillmentType === 'delivery' ? `Fechar pedido — ${fmtMoney(subtotalCents)}, sem a taxa de entrega` : `Fechar pedido — ${fmtMoney(subtotalCents)}`}
-          </button>
+        <div className="shrink-0 border-t border-linha bg-white px-4 py-3">
+          {erroEnvio && <p role="alert" className="mb-2 font-semibold text-perigo">{erroEnvio}</p>}
+          <p className="mb-2 flex items-baseline justify-between gap-3">
+            <span>{fulfillmentType === 'delivery' ? 'Itens, fora a entrega' : 'Total'}</span>
+            <span className="font-display text-numero font-extrabold">{fmtMoney(subtotalCents)}</span>
+          </p>
+          <Botao variante="primario" grande className="w-full" andamento={enviando ? 'Enviando o pedido' : null} falta={carrinho.length === 0 ? 'Escolha um produto' : null} onClick={() => void fecharPedido()}>Fechar pedido</Botao>
         </div>
       </div>
 

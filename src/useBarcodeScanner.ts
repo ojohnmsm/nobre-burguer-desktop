@@ -75,7 +75,7 @@ export function useBarcodeScanner({ ordersRef, markReady, notify, enabled }: Use
     async function processarScan(codigo: string) {
       const payload = extractOrderQrPayload(codigo)
       if (payload === null) {
-        if (codigo.length >= 8) notify('Código lido, mas não é uma comanda do Cardapia')
+        if (codigo.length >= 8) notify('Código lido, mas não é uma comanda do Cardápia')
         return
       }
       if (payload === 'TESTE') {
@@ -85,7 +85,7 @@ export function useBarcodeScanner({ ordersRef, markReady, notify, enabled }: Use
 
       const id = payload
       if (!UUID_PATTERN.test(id)) {
-        notify('QR Code da comanda inválido', 'erro')
+        notify('Este QR não é de uma comanda válida. Confira se é a comanda certa.', 'erro')
         return
       }
       if (processingRef.current.has(id)) return
@@ -96,7 +96,7 @@ export function useBarcodeScanner({ ordersRef, markReady, notify, enabled }: Use
         // imediata quando o cartão já mostra que a transição não cabe.
         const proxima = proximaEtapa(pedido)
         if (!proxima || proxima.status !== 'ready_to_pickup') {
-          notify(`Pedido #${orderLabel(pedido)} está em "${STATUS_LABELS[pedido.status]}" — não dá pra marcar como pronto por aqui`, 'erro')
+          notify(`O pedido ${orderLabel(pedido)} está em "${STATUS_LABELS[pedido.status]}" e não dá para marcar como pronto pelo QR.`, 'erro')
           return
         }
       }
@@ -111,12 +111,12 @@ export function useBarcodeScanner({ ordersRef, markReady, notify, enabled }: Use
         // O servidor devolve o número completo; o cartão mostra o curto.
         const rotulo = pedido ? orderLabel(pedido) : result.label
         if (result.requested) {
-          notify(`Pedido #${rotulo} enviado ao ${result.channel === 'ifood' ? 'iFood' : '99Food'} · aguardando confirmação`)
+          notify(`Pedido ${rotulo} enviado ao ${result.channel === 'ifood' ? 'iFood' : '99Food'}. Falta ele confirmar.`)
           return
         }
-        notify(`Pedido #${rotulo} marcado como pronto`)
+        notify(`Pedido ${rotulo} marcado como pronto`)
       } catch {
-        notify('Não deu para processar a comanda escaneada · tente ler o QR de novo', 'erro')
+        notify('Não deu para processar a comanda. Leia o QR de novo.', 'erro')
       } finally {
         processingRef.current.delete(id)
       }

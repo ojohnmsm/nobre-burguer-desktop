@@ -1,49 +1,32 @@
-import { useEffect, useState } from 'react'
-import { Loader2, MessageCircleQuestion } from 'lucide-react'
+import { useState } from 'react'
 import type { CasoAtendente } from '../electron-api'
+import { fmtMoney } from '../types'
+import { telefoneLegivel } from '../pedido'
+import { textoEspera } from '../quando'
+import { Faixa } from './Avisos'
 import { usePedirTexto } from './Confirmar'
+import { Botao, Folha } from './pecas'
 
 /**
- * Cartões de um toque do atendente de WhatsApp (degrau 3).
+ * O que o atendente de WhatsApp não resolveu sozinho chega aqui, para quem está
+ * no turno: resumo, pedido e 2 ou 3 respostas prontas, calculadas no servidor
+ * pelas políticas da loja. Um toque na resposta responde o cliente pelo
+ * WhatsApp da loja e devolve a conversa ao atendente.
  *
- * O que o atendente não resolveu sozinho chega aqui, para quem está no turno:
- * resumo, pedido e 2–3 respostas prontas, calculadas no servidor a partir das
- * políticas da loja. Um toque responde o cliente pelo WhatsApp da loja e
- * devolve a conversa ao atendente — ninguém precisa abrir a conversa.
- *
- * Fica numa faixa de rolagem horizontal, de altura limitada, acima da fila: em
- * destaque, mas sem empurrar os pedidos para fora da tela.
+ * Na fila é uma linha só, com quem espera e há quanto tempo; o caso inteiro
+ * abre na folha, sem empurrar os pedidos.
  */
-
-function reais(cents: number): string {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
-
-function esperando(criadoEm: string, agora: number): { texto: string; urgente: boolean } {
-  const min = Math.max(0, Math.floor((agora - Date.parse(criadoEm)) / 60_000))
-  if (min < 1) return { texto: 'agora', urgente: false }
-  if (min < 60) return { texto: `há ${min} min`, urgente: min >= 10 }
-  const h = Math.floor(min / 60)
-  return { texto: `há ${h} h${min % 60 ? ` ${min % 60} min` : ''}`, urgente: true }
-}
-
-export function CasosPanel({
-  casos,
-  onResolver,
-}: {
+export function CasosPanel({ casos, agora, onResolver }: {
   casos: CasoAtendente[]
+  agora: number
   onResolver: (caso: CasoAtendente, escolha: string, texto: string | null) => Promise<void>
 }) {
   const pedirTexto = usePedirTexto()
   const [ocupado, setOcupado] = useState<string | null>(null)
-  const [agora, setAgora] = useState(() => Date.now())
-
-  useEffect(() => {
-    const relogio = setInterval(() => setAgora(Date.now()), 30_000)
-    return () => clearInterval(relogio)
-  }, [])
+  const [aberto, setAberto] = useState(false)
 
   async function resolver(caso: CasoAtendente, escolha: string, texto: string | null = null) {
+    if (ocupado) return
     setOcupado(caso.id)
     try {
       await onResolver(caso, escolha, texto)
@@ -54,7 +37,7 @@ export function CasosPanel({
 
   async function comMinhasPalavras(caso: CasoAtendente) {
     const texto = await pedirTexto({
-      titulo: `Responder ${caso.nome ?? caso.telefone}`,
+      titulo: `Responder ${caso.nome ?? telefoneLegivel(caso.telefone)}`,
       descricao: 'Sai pelo WhatsApp da loja como está escrito. Depois o atendente volta a atender essa conversa.',
       rotuloCampo: 'Sua resposta ao cliente',
       obrigatorio: true,
@@ -64,72 +47,54 @@ export function CasosPanel({
   }
 
   if (casos.length === 0) return null
+  const espera = (caso: CasoAtendente) => textoEspera(Math.max(0, Math.floor((agora - Date.parse(caso.criadoEm)) / 60_000)))
+  const [primeiro] = casos
 
   return (
-    <div className="px-3 py-2 bg-[var(--primary)]/10 border-b border-[var(--primary)]/30 flex-shrink-0">
-      <p className="text-xs font-bold text-[var(--primary)] flex items-center gap-1.5 mb-1.5">
-        <MessageCircleQuestion size={13} />
-        {casos.length === 1 ? 'O atendente precisa de uma decisão' : `O atendente precisa de ${casos.length} decisões`}
-        <span className="font-normal text-[var(--text-muted)]">· um toque responde o cliente</span>
-      </p>
-      <div className="flex gap-2 overflow-x-auto pb-1 max-h-[40vh]">
-        {casos.map(caso => {
-          const tempo = esperando(caso.criadoEm, agora)
-          const travado = ocupado === caso.id
-          return (
-            <div key={`${caso.connectionId ?? ''}:${caso.id}`} className="w-80 flex-shrink-0 rounded-lg border border-[var(--primary)]/40 bg-[var(--card)] px-2.5 py-2 space-y-1.5 overflow-y-auto">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold truncate">
-                  {caso.storeLabel && <span className="font-normal text-[var(--text-muted)]">{caso.storeLabel} · </span>}
-                  {caso.titulo}
-                </span>
-                <span className={`text-[11px] font-bold flex-shrink-0 ${tempo.urgente ? 'text-[var(--danger)]' : 'text-[var(--primary)]'}`}>
-                  {tempo.texto}
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {caso.nome ? `${caso.nome} · ` : ''}{caso.telefone}
-              </p>
-              <p className="text-[11px] text-[var(--text-muted)]">{caso.motivoTexto}</p>
-              {caso.resumo && <p className="text-xs">{caso.resumo}</p>}
-              {caso.ultimaDoCliente && (
-                <p className="text-xs bg-[var(--surface)] border border-[var(--border)] rounded px-2 py-1">
-                  <span className="text-[var(--text-muted)]">Cliente: </span>“{caso.ultimaDoCliente}”
-                </p>
-              )}
-              {caso.pedido && (
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  Pedido <span className="font-bold text-[var(--text)]">#{caso.pedido.numero}</span> · {caso.pedido.canal} · {caso.pedido.statusTexto} · {reais(caso.pedido.totalCents)}
-                </p>
-              )}
-
-              <div className="space-y-1.5 pt-0.5">
-                {caso.respostas.map(r => (
-                  <button
-                    key={r.id}
-                    onClick={() => void resolver(caso, r.id)}
-                    disabled={travado}
-                    title={`O cliente recebe: "${r.previa}"`}
-                    className="w-full text-left rounded-lg border border-[var(--primary)]/50 px-2.5 py-1.5 hover:bg-[var(--primary)]/10 active:bg-[var(--primary)]/20 disabled:opacity-40"
-                  >
-                    <span className="block text-xs font-bold text-[var(--primary)]">{r.rotulo}</span>
-                    {r.efeito && <span className="block text-[10px] text-[var(--text-muted)]">{r.efeito}</span>}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-3 text-[11px]">
-                <button onClick={() => void comMinhasPalavras(caso)} disabled={travado} className="font-medium text-[var(--primary)] underline disabled:opacity-40">
-                  Responder com minhas palavras
-                </button>
-                <button onClick={() => void resolver(caso, 'encerrar')} disabled={travado} className="text-[var(--text-muted)] underline disabled:opacity-40">
-                  Encerrar sem responder
-                </button>
-                {travado && <Loader2 size={12} className="animate-spin text-[var(--primary)]" />}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </div>
+    <>
+      <Faixa tom="branca" acoes={<Botao aria-haspopup="dialog" onClick={() => setAberto(true)}>{casos.length === 1 ? 'Escolher a resposta' : 'Ver todos'}</Botao>}>
+        {casos.length === 1
+          ? `${primeiro.nome ?? telefoneLegivel(primeiro.telefone)} espera uma decisão sua: ${primeiro.titulo.charAt(0).toLowerCase()}${primeiro.titulo.slice(1)}, há ${espera(primeiro)}`
+          : `${casos.length} clientes esperam uma decisão sua no WhatsApp`}
+      </Faixa>
+      {aberto && (
+        <Folha titulo={casos.length === 1 ? 'Um cliente espera sua decisão' : `${casos.length} clientes esperam sua decisão`} onFechar={() => setAberto(false)}>
+          {casos.map(caso => {
+            const travado = ocupado === caso.id
+            return (
+              <article key={`${caso.connectionId ?? ''}:${caso.id}`} className="border-b border-linha py-5 first:pt-0 last:border-b-0">
+                <h3 className="text-secao font-bold">{caso.titulo}</h3>
+                <p>{caso.nome ? `${caso.nome}, ` : ''}{telefoneLegivel(caso.telefone)}, espera há {espera(caso)}</p>
+                {caso.storeLabel && <p className="font-semibold">{caso.storeLabel}</p>}
+                {caso.pedido && <p>Pedido {caso.pedido.numero}, {caso.pedido.canal}, {caso.pedido.statusTexto.toLowerCase()}, {fmtMoney(caso.pedido.totalCents)}</p>}
+                {caso.resumo && <p className="mt-2">{caso.resumo}</p>}
+                {caso.ultimaDoCliente && <p className="mt-2 rounded bg-azulejo px-3 py-2">O cliente escreveu: “{caso.ultimaDoCliente}”</p>}
+                <p className="mt-2 text-grafite-medio">{caso.motivoTexto}</p>
+                <h4 className="mb-2 mt-4 font-semibold">Toque na resposta que o cliente vai receber</h4>
+                <div className="space-y-2">
+                  {caso.respostas.map(r => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => void resolver(caso, r.id)}
+                      aria-disabled={travado || undefined}
+                      className={`block w-full rounded border px-4 py-3 text-left transition-colors ${travado ? 'border-linha bg-linha-tabela text-grafite-medio' : 'border-campo bg-white hover:bg-azulejo'}`}
+                    >
+                      <span className="block font-bold">{travado ? 'Enviando a resposta' : r.rotulo}</span>
+                      <span className="block">“{r.previa}”</span>
+                      {r.efeito && <span className="block font-semibold">{r.efeito}</span>}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Botao disabled={travado} onClick={() => void comMinhasPalavras(caso)}>Responder com minhas palavras</Botao>
+                  <Botao variante="fantasma" disabled={travado} onClick={() => void resolver(caso, 'encerrar')}>Encerrar sem responder</Botao>
+                </div>
+              </article>
+            )
+          })}
+        </Folha>
+      )}
+    </>
   )
 }

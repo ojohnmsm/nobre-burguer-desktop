@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { X, Send, Bot, User, Headset } from 'lucide-react'
 import type { WhatsappConversationDetail, WhatsappMessage } from '../electron-api'
+import { telefoneLegivel } from '../pedido'
+import { horaDe } from '../quando'
 import { useConfirmar } from './Confirmar'
+import { AreaDeTexto, Botao, Folha } from './pecas'
 
 interface Props {
   conversationId: string
@@ -10,14 +12,10 @@ interface Props {
   onChanged: () => void
 }
 
-function formatTime(dateStr: string) {
-  return new Date(dateStr).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-}
-
 function rotuloStatus(status: WhatsappConversationDetail['status'] | string): string {
   switch (status) {
-    case 'awaiting_human': return 'Aguardando atendente'
-    case 'human_active': return 'Atendimento manual'
+    case 'awaiting_human': return 'Espera uma pessoa responder'
+    case 'human_active': return 'Você está atendendo'
     case 'bot_active': return 'Atendente automático respondendo'
     case 'closed': return 'Conversa encerrada'
     case 'muted_automated': return 'Mensagem automática, sem resposta'
@@ -25,19 +23,12 @@ function rotuloStatus(status: WhatsappConversationDetail['status'] | string): st
   }
 }
 
-function bubbleStyle(role: WhatsappMessage['role']) {
-  if (role === 'customer') return 'bg-[var(--card)] border border-[var(--border)] self-start'
-  if (role === 'human_agent') return 'bg-green-500/10 border border-green-500/30 self-end'
-  if (role === 'assistant') return 'bg-[var(--primary-tint)] border border-amber-500/30 self-end'
-  return 'bg-[var(--border-light)] border border-[var(--border)] self-center text-[10px] text-[var(--text-muted)]'
+const LADO: Record<string, string> = {
+  customer: 'self-start bg-azulejo',
+  human_agent: 'self-end border border-verde bg-white',
+  assistant: 'self-end border border-linha bg-white',
 }
-
-function roleLabel(role: WhatsappMessage['role']) {
-  if (role === 'customer') return null
-  if (role === 'human_agent') return <span className="flex items-center gap-1 text-[10px] text-[var(--success)] font-bold"><Headset size={10} /> Atendente</span>
-  if (role === 'assistant') return <span className="flex items-center gap-1 text-[10px] text-[var(--primary)] font-bold"><Bot size={10} /> Bot</span>
-  return null
-}
+const QUEM: Record<string, string> = { customer: 'Cliente', human_agent: 'Você', assistant: 'Atendente automático' }
 
 export function WhatsappPanel({ conversationId, connectionId, onClose, onChanged }: Props) {
   const [conversation, setConversation] = useState<WhatsappConversationDetail | null>(null)
@@ -57,7 +48,7 @@ export function WhatsappPanel({ conversationId, connectionId, onClose, onChanged
       setMessages(data.messages ?? [])
       setError('')
     } catch {
-      setError('Não deu para carregar a conversa · sem resposta do servidor')
+      setError('Não deu para carregar a conversa: sem resposta do servidor')
     } finally {
       setLoading(false)
     }
@@ -84,7 +75,7 @@ export function WhatsappPanel({ conversationId, connectionId, onClose, onChanged
     try {
       const ok = await window.api.sendWhatsappReply(conversationId, message, connectionId)
       if (ok === false) {
-        setError('Não deu para enviar a mensagem · o WhatsApp não confirmou o envio')
+        setError('Não deu para enviar a mensagem: o WhatsApp não confirmou o envio')
         return
       }
       setReply('')
@@ -92,7 +83,7 @@ export function WhatsappPanel({ conversationId, connectionId, onClose, onChanged
       onChanged()
       window.setTimeout(() => { void load() }, 1500)
     } catch {
-      setError('Não deu para enviar a mensagem · sem resposta do servidor')
+      setError('Não deu para enviar a mensagem: sem resposta do servidor')
     } finally {
       setSending(false)
     }
@@ -110,88 +101,59 @@ export function WhatsappPanel({ conversationId, connectionId, onClose, onChanged
     try {
       const feito = await window.api.resumeWhatsappBot(conversationId, connectionId)
       if (feito === false) {
-        setError('Não deu para devolver a conversa · o servidor não confirmou')
+        setError('Não deu para devolver a conversa: o servidor não confirmou')
         return
       }
       setError('')
       onChanged()
       void load()
     } catch {
-      setError('Não deu para devolver a conversa · sem resposta do servidor')
+      setError('Não deu para devolver a conversa: sem resposta do servidor')
     } finally {
       setResuming(false)
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onClick={onClose}>
-      <div
-        className="w-full max-w-md h-full bg-[var(--surface)] border-l border-[var(--border)] flex flex-col shadow-[var(--shadow-md)]"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-2 p-3 border-b border-[var(--border)]" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-          <div className="min-w-0">
-            <p className="font-bold text-sm truncate text-[var(--text)]">{conversation?.phone ?? '...'}</p>
-            {conversation && (
-              <p className="text-[10px] text-[var(--text-muted)]">
-                {rotuloStatus(conversation.status)}
-                {conversation.handoff_reason ? ` — ${conversation.handoff_reason}` : ''}
-              </p>
-            )}
+    <Folha
+      titulo={conversation ? telefoneLegivel(conversation.phone) : 'Conversa'}
+      onFechar={onClose}
+      rodape={
+        <div className="w-full space-y-2">
+          {error && <p role="alert" className="font-semibold text-perigo">{error}</p>}
+          <AreaDeTexto
+            value={reply}
+            onChange={(event) => setReply(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void sendReply() } }}
+            placeholder="Escreva a resposta"
+            aria-label="Resposta ao cliente"
+            rows={2}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Botao variante="primario" grande className="flex-1" andamento={sending ? 'Enviando' : null} falta={reply.trim() ? null : 'Escreva a resposta'} onClick={() => void sendReply()}>Enviar resposta</Botao>
+            <Botao grande className="flex-1" andamento={resuming ? 'Devolvendo' : null} onClick={() => void resumeBot()}>Devolver ao atendente automático</Botao>
           </div>
-          <button onClick={onClose} aria-label="Fechar conversa" className="p-2.5 rounded-lg hover:bg-[var(--border-light)] text-[var(--text-muted)] flex-shrink-0" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-            <X size={16} />
-          </button>
         </div>
-
-        <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2">
-          {loading ? (
-            <p className="text-center py-8 text-xs text-[var(--text-muted)]">Carregando a conversa…</p>
-          ) : messages.length === 0 ? (
-            <p className="text-center py-8 text-xs text-[var(--text-xmuted)]">Nenhuma mensagem nesta conversa ainda.</p>
-          ) : (
-            messages.filter((message) => message.role !== 'tool').map((message) => (
-              <div key={message.id} className={`max-w-[85%] rounded-xl px-3 py-2 flex flex-col gap-0.5 ${bubbleStyle(message.role)}`}>
-                {roleLabel(message.role)}
-                <p className="text-sm text-[var(--text)] whitespace-pre-wrap break-words">{message.content}</p>
-                <span className="text-[9px] text-[var(--text-xmuted)] self-end">{formatTime(message.created_at)}</span>
-              </div>
-            ))
-          )}
-          <div ref={bottomRef} />
+      }
+    >
+      {conversation && (
+        <p className="mb-4 font-semibold">{rotuloStatus(conversation.status)}{conversation.handoff_reason ? `. ${conversation.handoff_reason}.` : ''}</p>
+      )}
+      {loading ? (
+        <p>Carregando a conversa.</p>
+      ) : messages.length === 0 ? (
+        !error && <p>Nenhuma mensagem nesta conversa ainda.</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {messages.filter((message) => message.role !== 'tool').map((message) => (
+            <div key={message.id} className={`max-w-[88%] select-text rounded px-3 py-2 ${LADO[message.role] ?? 'self-center bg-azulejo'}`}>
+              <p className="font-semibold">{QUEM[message.role] ? `${QUEM[message.role]}, ` : ''}{horaDe(Date.parse(message.created_at))}</p>
+              <p className="whitespace-pre-wrap break-words">{message.content}</p>
+            </div>
+          ))}
         </div>
-
-        {error && <p className="text-[var(--danger)] text-xs bg-red-500/10 border border-red-500/20 rounded-xl mx-3 mb-2 px-3 py-2">{error}</p>}
-
-        <div className="border-t border-[var(--border)] p-3 space-y-2">
-          <div className="flex items-center gap-2">
-            <input
-              value={reply}
-              onChange={(event) => setReply(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter') void sendReply() }}
-              placeholder="Responder pelo WhatsApp"
-              aria-label="Resposta ao cliente"
-              className="flex-1 bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]"
-            />
-            <button
-              onClick={sendReply}
-              disabled={sending || !reply.trim()}
-              aria-label="Enviar resposta"
-              className="p-3 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] disabled:opacity-40"
-            >
-              <Send size={15} />
-            </button>
-          </div>
-          <button
-            onClick={resumeBot}
-            disabled={resuming}
-            aria-label="Devolver para o atendente automático"
-            className="w-full flex items-center justify-center gap-1.5 text-sm min-h-11 px-3 py-2 rounded-xl border border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--primary)] text-[var(--text-muted)] transition-colors disabled:opacity-40"
-          >
-            <User size={14} /> Devolver para o bot
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+      <div ref={bottomRef} />
+    </Folha>
   )
 }

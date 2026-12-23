@@ -178,27 +178,6 @@ export function situacaoPagamento(order: Pick<Order, 'payment_method' | 'card_on
   return { texto: order.fulfillment_type === 'pickup' ? 'Cobrar na retirada' : 'Cobrar na entrega', cobrar: true }
 }
 
-export const KANBAN_COLUMNS: { id: string; label: string; statuses: OrderStatus[]; accent: string }[] = [
-  // Sem coluna própria pra "novo": separar fazia o pedido "sumir" da fila
-  // principal até alguém clicar nele. Mas também não pode parecer que já está
-  // sendo preparado — então a coluna diz os dois ("Novos e em preparo") e os
-  // que esperam aceite ficam num bloco fixo no topo, "Aguardando você
-  // aceitar" (App.tsx). "Pronto" (ready_to_pickup) tem coluna própria porque
-  // é a etapa entre confirmar e despachar — e o ciclo do iFood depende dela.
-  // Online pendente não chega ao PDV: o servidor só o libera após o Mercado
-  // Pago aprovar. Mantemos o tipo para que pedidos antigos sigam legíveis no histórico.
-  { id: 'prep',     label: 'Novos e em preparo', statuses: ['pending','paid','preparing'], accent: '#3b82f6' },
-  // "Agendados" só aparece quando há pedido agendado esperando a hora: ele
-  // fica ali, fora da fila e sem cor de atraso, até ANTECEDENCIA_DA_FILA_MIN
-  // antes do horário (orderTiming.ts) — aí passa sozinho para a fila. Mesma
-  // coluna do painel web. Fica DEPOIS de "Novos e em preparo": no tablet o
-  // bloco de aceite tem de ser a primeira coisa visível (decisão do PO).
-  { id: 'agendados', label: 'Agendados', statuses: ['pending','paid'], accent: '#0ea5e9' },
-  { id: 'ready',    label: 'Pronto',     statuses: ['ready_to_pickup'],            accent: '#14b8a6' },
-  { id: 'delivery', label: 'Saiu para entrega', statuses: ['out_for_delivery'],           accent: '#a855f7' },
-  { id: 'done',     label: 'Concluído',  statuses: ['delivered','cancelled'],      accent: '#6b7280' },
-]
-
 export function fmtMoney(cents: number) {
   return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }

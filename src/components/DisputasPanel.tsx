@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, Loader2 } from 'lucide-react'
 import type { IfoodDispute } from '../electron-api'
+import { fmtMoney } from '../types'
+import { textoEspera } from '../quando'
+import { Faixa } from './Avisos'
 import { useConfirmar, usePedirTexto } from './Confirmar'
+import { Botao, Folha } from './pecas'
 
 /**
  * Disputas do iFood (Plataforma de Negociação) esperando resposta da loja.
  *
  * Sem resposta até `expiresAt`, o iFood decide sozinho — normalmente reembolsa
- * o cliente, e o dinheiro sai da conta da loja. Por isso o relógio é o
- * elemento mais destacado, e o painel fica no topo do kanban, não escondido.
+ * o cliente, e o dinheiro sai da conta da loja. Por isso a linha na fila já diz
+ * o prazo; a contestação inteira abre na folha.
  */
 function tempoRestante(expiresAt: string | null, agora: number): { texto: string; urgente: boolean } {
-  if (!expiresAt) return { texto: 'sem prazo informado', urgente: false }
-  const restaMs = new Date(expiresAt).getTime() - agora
-  if (restaMs <= 0) return { texto: 'prazo esgotado', urgente: true }
-  const minutos = Math.floor(restaMs / 60000)
-  if (minutos < 60) return { texto: `${minutos} min restantes`, urgente: minutos < 30 }
-  return { texto: `${Math.floor(minutos / 60)}h${String(minutos % 60).padStart(2, '0')} restantes`, urgente: false }
+  if (!expiresAt) return { texto: 'O iFood não informou o prazo', urgente: false }
+  const minutos = Math.floor((new Date(expiresAt).getTime() - agora) / 60000)
+  if (minutos <= 0) return { texto: 'O prazo acabou', urgente: true }
+  return { texto: `Responda em até ${textoEspera(minutos)}`, urgente: minutos < 30 }
 }
 
 function rotuloAcao(action: string | null): string {
@@ -24,7 +25,7 @@ function rotuloAcao(action: string | null): string {
   if (a === 'CANCELLATION') return 'Cliente pediu cancelamento'
   if (a === 'REFUND') return 'Cliente pediu reembolso'
   if (a.includes('ITEM')) return 'Cliente reclamou de item'
-  return action || 'Contestação'
+  return 'Contestação do cliente'
 }
 
 function rotuloMomento(handshakeType: string | null): string | null {
@@ -36,13 +37,9 @@ function rotuloMomento(handshakeType: string | null): string | null {
 
 function rotuloTimeout(timeoutAction: string | null): string {
   const t = (timeoutAction ?? '').toUpperCase()
-  if (t.includes('REJECT')) return 'o iFood recusa automaticamente (o pedido é mantido)'
-  if (t.includes('ACCEPT') || t.includes('REFUND')) return 'o iFood aceita automaticamente (o cliente é reembolsado)'
-  return timeoutAction || 'o iFood decide sozinho'
-}
-
-function reais(cents: number): string {
-  return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  if (t.includes('REJECT')) return 'o iFood recusa sozinho e o pedido é mantido'
+  if (t.includes('ACCEPT') || t.includes('REFUND')) return 'o iFood aceita sozinho e o cliente é reembolsado'
+  return 'o iFood decide sozinho'
 }
 
 export function DisputasPanel({ notify, temIfood }: { notify: (message: string, tipo?: 'info' | 'erro') => void; temIfood: boolean }) {
@@ -52,6 +49,7 @@ export function DisputasPanel({ notify, temIfood }: { notify: (message: string, 
   const [carregando, setCarregando] = useState(true)
   const [ocupado, setOcupado] = useState<string | null>(null)
   const [agora, setAgora] = useState(() => Date.now())
+  const [aberto, setAberto] = useState(false)
 
   const carregar = useCallback(async () => {
     try {
@@ -87,7 +85,7 @@ export function DisputasPanel({ notify, temIfood }: { notify: (message: string, 
       })
       if (!motivo) return
     } else {
-      const valor = disputa.refundMaxCents != null ? ` de até ${reais(disputa.refundMaxCents)}` : ''
+      const valor = disputa.refundMaxCents != null ? ` de até ${fmtMoney(disputa.refundMaxCents)}` : ''
       const ok = await confirmar({
         titulo: `Reembolsar o cliente${disputa.displayId ? ` do pedido ${disputa.displayId}` : ''}?`,
         descricao: `O reembolso${valor} sai do repasse da loja e não dá para desfazer.`,
@@ -100,8 +98,8 @@ export function DisputasPanel({ notify, temIfood }: { notify: (message: string, 
     setOcupado(disputa.disputeId)
     try {
       const res = await window.api.respondIfoodDispute(disputa.disputeId, resposta, motivo, disputa.connectionId)
-      if (!res.ok) { notify(res.error || 'Não deu para responder · o iFood não aceitou a resposta', 'erro'); return }
-      notify(resposta === 'accept' ? 'Contestação aceita' : 'Contestação recusada')
+      if (!res.ok) { notify(res.error || 'Não deu para responder: o iFood não aceitou a resposta. Tente de novo.', 'erro'); return }
+      notify(resposta === 'accept' ? 'Reembolso aceito' : 'Contestação recusada. O pedido foi mantido.')
       await carregar()
     } finally {
       setOcupado(null)
@@ -110,75 +108,39 @@ export function DisputasPanel({ notify, temIfood }: { notify: (message: string, 
 
   if (!temIfood || carregando || disputas.length === 0) return null
 
+  const maisUrgente = [...disputas].sort((a, b) => Date.parse(a.expiresAt ?? '9999-01-01') - Date.parse(b.expiresAt ?? '9999-01-01'))[0]
+  const prazoDaLinha = tempoRestante(maisUrgente.expiresAt, agora)
+
   return (
-    <div className="px-3 py-2.5 bg-red-500/10 border-b border-red-500/30 flex-shrink-0 space-y-2">
-      <p className="text-xs font-bold text-[var(--danger)] flex items-center gap-1.5">
-        <AlertTriangle size={13} />
-        {disputas.length === 1 ? 'Uma contestação do iFood aguarda resposta' : `${disputas.length} contestações do iFood aguardam resposta`}
-      </p>
-      <p className="text-[11px] text-[var(--text-muted)]">
-        Sem resposta no prazo, o iFood decide sozinho — normalmente reembolsa o cliente.
-      </p>
-      {disputas.map(disputa => {
-        const prazo = tempoRestante(disputa.expiresAt, agora)
-        const momento = rotuloMomento(disputa.handshakeType)
-        return (
-          <div key={disputa.id} className="rounded-lg border border-red-500/30 bg-[var(--card)] px-2.5 py-2 space-y-1.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-xs">
-                {disputa.storeLabel && <span className="text-[var(--text-muted)]">{disputa.storeLabel} · </span>}
-                {disputa.displayId && <span className="font-bold">#{disputa.displayId} · </span>}
-                {rotuloAcao(disputa.action)}
-                {momento && <span className="text-[var(--text-muted)]"> · {momento}</span>}
-              </span>
-              <span className={`text-[11px] font-bold ${prazo.urgente ? 'text-[var(--danger)]' : 'text-[var(--primary)]'}`}>
-                {prazo.texto}
-              </span>
-            </div>
-
-            {disputa.message && (
-              <p className="text-xs text-[var(--text)] bg-[var(--surface)] border border-[var(--border)] rounded px-2 py-1.5">
-                <span className="text-[var(--text-muted)]">Cliente: </span>“{disputa.message}”
-              </p>
-            )}
-
-            {disputa.refundMaxCents != null && (
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Reembolso proposto: até <span className="font-semibold text-[var(--text)]">{reais(disputa.refundMaxCents)}</span>
-              </p>
-            )}
-
-            {disputa.timeoutAction && (
-              <p className="text-[10px] text-[var(--text-muted)]">
-                Sem resposta no prazo: {rotuloTimeout(disputa.timeoutAction)}
-              </p>
-            )}
-
-            <p className="text-[10px] text-[var(--text-muted)]">
-              <span className="text-[var(--primary)] font-semibold">Reembolsar cliente</span> devolve o dinheiro, que sai do repasse da loja · <span className="text-[var(--danger)] font-semibold">Recusar contestação</span> mantém o pedido
-            </p>
-
-            <div className="flex gap-2">
-              <button
-                onClick={() => void responder(disputa, 'accept')}
-                disabled={ocupado === disputa.disputeId}
-                aria-label="Reembolsar cliente"
-                className="flex-1 min-h-10 text-xs px-2 py-2 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--primary)] disabled:opacity-40"
-              >
-                {ocupado === disputa.disputeId ? <Loader2 size={11} className="animate-spin mx-auto" /> : 'Reembolsar cliente'}
-              </button>
-              <button
-                onClick={() => void responder(disputa, 'reject')}
-                disabled={ocupado === disputa.disputeId}
-                aria-label="Recusar contestação"
-                className="flex-1 min-h-10 text-xs px-2 py-2 rounded-lg border border-red-500/40 text-[var(--danger)] disabled:opacity-40"
-              >
-                Recusar contestação
-              </button>
-            </div>
-          </div>
-        )
-      })}
-    </div>
+    <>
+      <Faixa tom={prazoDaLinha.urgente ? 'vermelha' : 'branca'} acoes={<Botao aria-haspopup="dialog" onClick={() => setAberto(true)}>Responder ao iFood</Botao>}>
+        {disputas.length === 1
+          ? `${rotuloAcao(maisUrgente.action)}${maisUrgente.displayId ? `, pedido ${maisUrgente.displayId} do iFood` : ' no iFood'}`
+          : `${disputas.length} contestações de clientes no iFood`}. {prazoDaLinha.texto}.
+      </Faixa>
+      {aberto && (
+        <Folha titulo={disputas.length === 1 ? 'Contestação no iFood' : 'Contestações no iFood'} onFechar={() => setAberto(false)}>
+          {disputas.map(disputa => {
+            const prazo = tempoRestante(disputa.expiresAt, agora)
+            const momento = rotuloMomento(disputa.handshakeType)
+            const travado = ocupado === disputa.disputeId
+            return (
+              <article key={disputa.id} className="border-b border-linha py-5 first:pt-0 last:border-b-0">
+                <h3 className="text-secao font-bold">{rotuloAcao(disputa.action)}{momento ? `, ${momento}` : ''}</h3>
+                {disputa.displayId && <p>Pedido {disputa.displayId}{disputa.storeLabel ? `, ${disputa.storeLabel}` : ''}</p>}
+                <p className={`font-semibold ${prazo.urgente ? 'text-perigo' : ''}`}>{prazo.texto}. Sem resposta, {rotuloTimeout(disputa.timeoutAction)}.</p>
+                {disputa.message && <p className="mt-2 rounded bg-azulejo px-3 py-2">O cliente escreveu: “{disputa.message}”</p>}
+                {disputa.refundMaxCents != null && <p className="mt-2">Reembolso pedido: até {fmtMoney(disputa.refundMaxCents)}</p>}
+                <p className="mt-2">Reembolsar tira o dinheiro do repasse da loja. Recusar mantém o pedido, e o iFood pede o motivo.</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Botao grande className="flex-1" andamento={travado ? 'Respondendo ao iFood' : null} onClick={() => void responder(disputa, 'accept')}>Reembolsar cliente</Botao>
+                  <Botao grande className="flex-1" disabled={travado} onClick={() => void responder(disputa, 'reject')}>Recusar contestação</Botao>
+                </div>
+              </article>
+            )
+          })}
+        </Folha>
+      )}
+    </>
   )
 }

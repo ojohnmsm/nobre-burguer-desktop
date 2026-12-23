@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { AreaDeTexto, Botao, Campo, Folha } from './pecas'
 
 /**
  * Confirmação e pedido de texto no visual dos modais do app. Substitui
@@ -95,47 +96,6 @@ export function usePedirTexto(): (o: OpcoesPedirTexto) => Promise<string | null>
   }, [ctx])
 }
 
-function Casca({
-  titulo,
-  descricao,
-  aoDesistir,
-  children,
-  rodape,
-}: {
-  titulo: string
-  descricao?: ReactNode
-  aoDesistir: () => void
-  children?: ReactNode
-  rodape: ReactNode
-}) {
-  useEffect(() => {
-    function aoTecla(e: KeyboardEvent) {
-      if (e.key === 'Escape') { e.stopPropagation(); aoDesistir() }
-    }
-    window.addEventListener('keydown', aoTecla, true)
-    return () => window.removeEventListener('keydown', aoTecla, true)
-  }, [aoDesistir])
-
-  return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4" onClick={aoDesistir}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={titulo}
-        className="bg-[var(--card)] border border-[var(--border)] rounded-xl w-full max-w-md p-4 space-y-3"
-        onClick={e => e.stopPropagation()}
-      >
-        <h3 className="font-bold text-base text-[var(--text)]">{titulo}</h3>
-        {descricao && <div className="text-sm text-[var(--text-muted)]">{descricao}</div>}
-        {children}
-        <div className="flex justify-end gap-2 pt-1">{rodape}</div>
-      </div>
-    </div>
-  )
-}
-
-const BOTAO_BASE = 'min-h-11 text-sm px-4 py-2 rounded-lg font-semibold transition-colors disabled:opacity-40'
-
 function JanelaConfirmar({ opcoes, aoResponder }: { opcoes: OpcoesConfirmar; aoResponder: (ok: boolean) => void }) {
   const desistirRef = useRef<HTMLButtonElement>(null)
   const confirmarRef = useRef<HTMLButtonElement>(null)
@@ -152,37 +112,19 @@ function JanelaConfirmar({ opcoes, aoResponder }: { opcoes: OpcoesConfirmar; aoR
   }, [opcoes.perigo])
 
   return (
-    <Casca
+    <Folha
+      forma="centro"
       titulo={opcoes.titulo}
-      descricao={opcoes.descricao}
-      aoDesistir={() => responder(false)}
+      onFechar={() => responder(false)}
       rodape={
         <>
-          <button
-            ref={desistirRef}
-            type="button"
-            aria-label={opcoes.cancelarRotulo ?? 'Voltar'}
-            onClick={() => responder(false)}
-            className={`${BOTAO_BASE} border border-[var(--border)] text-[var(--text)] hover:bg-[var(--border-light)]`}
-          >
-            {opcoes.cancelarRotulo ?? 'Voltar'}
-          </button>
-          <button
-            ref={confirmarRef}
-            type="button"
-            aria-label={opcoes.confirmarRotulo}
-            onClick={() => responder(true)}
-            className={`${BOTAO_BASE} ${
-              opcoes.perigo
-                ? 'border border-red-500/40 bg-red-500/10 text-[var(--danger)] hover:bg-red-500/20'
-                : 'bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-fg)]'
-            }`}
-          >
-            {opcoes.confirmarRotulo}
-          </button>
+          <Botao ref={desistirRef} onClick={() => responder(false)}>{opcoes.cancelarRotulo ?? 'Voltar'}</Botao>
+          <Botao ref={confirmarRef} variante={opcoes.perigo ? 'perigo' : 'primario'} onClick={() => responder(true)}>{opcoes.confirmarRotulo}</Botao>
         </>
       }
-    />
+    >
+      {opcoes.descricao}
+    </Folha>
   )
 }
 
@@ -203,52 +145,37 @@ function JanelaTexto({ opcoes, aoResponder }: { opcoes: OpcoesPedirTexto; aoResp
   const podeConfirmar = !opcoes.obrigatorio || limpo.length > 0
 
   return (
-    <Casca
+    <Folha
+      forma="centro"
       titulo={opcoes.titulo}
-      descricao={opcoes.descricao}
-      aoDesistir={() => responder(null)}
+      onFechar={() => responder(null)}
       rodape={
         <>
-          <button
-            type="button"
-            aria-label="Voltar"
-            onClick={() => responder(null)}
-            className={`${BOTAO_BASE} border border-[var(--border)] text-[var(--text)] hover:bg-[var(--border-light)]`}
-          >
-            Voltar
-          </button>
-          <button
-            type="button"
-            aria-label={opcoes.confirmarRotulo}
-            disabled={!podeConfirmar}
-            onClick={() => responder(limpo)}
-            className={`${BOTAO_BASE} ${
-              opcoes.perigo
-                ? 'border border-red-500/40 bg-red-500/10 text-[var(--danger)] hover:bg-red-500/20'
-                : 'bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-[var(--primary-fg)]'
-            }`}
-          >
+          <Botao onClick={() => responder(null)}>Voltar</Botao>
+          <Botao variante={opcoes.perigo ? 'perigo' : 'primario'} falta={podeConfirmar ? null : 'Escreva para continuar'} onClick={() => responder(limpo)}>
             {opcoes.confirmarRotulo}
-          </button>
+          </Botao>
         </>
       }
     >
-      <label className="block text-xs text-[var(--text-muted)]">
-        {opcoes.rotuloCampo}
-        <textarea
-          ref={campoRef}
-          value={texto}
-          onChange={e => setTexto(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              if (podeConfirmar) responder(limpo)
-            }
-          }}
-          rows={3}
-          className="mt-1 w-full bg-[var(--surface)] border border-[var(--border)] rounded-lg px-3 py-2 text-sm text-[var(--text)] resize-none focus:outline-none focus:border-[var(--primary)]"
-        />
-      </label>
-    </Casca>
+      {opcoes.descricao && <p className="mb-3">{opcoes.descricao}</p>}
+      <Campo rotulo={opcoes.rotuloCampo}>
+        {ligacao => (
+          <AreaDeTexto
+            {...ligacao}
+            ref={campoRef}
+            value={texto}
+            onChange={e => setTexto(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                if (podeConfirmar) responder(limpo)
+              }
+            }}
+            rows={3}
+          />
+        )}
+      </Campo>
+    </Folha>
   )
 }

@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2, RefreshCw, Search, X } from 'lucide-react'
 import { fmtMoney } from '../types'
 import type { CategoriaEsgotar, ModoEsgotado, ProdutoEsgotar } from '../electron-api'
+import { Botao, Entrada, Escolha, Selecao, TopoDaTela } from './pecas'
 
 /**
  * Esgotar produto pela cozinha, num toque.
  *
- * Mora numa aba própria, e não dentro do popup de pausa: o popup é um quadro
- * de 320 px para três chaves (cardápio próprio, iFood, 99Food) e fecha ao
- * tocar fora; uma lista de dezenas de produtos com busca precisa da largura da
- * tela e de alvos do tamanho de um dedo. O popup de pausa só aponta para cá.
+ * Mora numa aba própria, e não dentro da folha de pausa: a folha é para três
+ * chaves (cardápio próprio, iFood, 99Food); uma lista de dezenas de produtos com busca precisa da largura da
+ * tela e de alvos do tamanho de um dedo. A folha de pausa só aponta para cá.
  *
  * Confirmação leve, sem modal: "Esgotar" abre as duas opções na própria linha
  * e a segunda escolha é a confirmação. "Voltar a vender" age direto — desfazer
@@ -58,106 +57,50 @@ function LinhaProduto({ produto, aberto, ocupado, onAbrir, onFechar, onEscolher 
   const outro = !proprio ? produto.indisponivel : null
 
   return (
-    <div
-      className={`rounded-xl border px-4 py-3 transition-colors ${
-        proprio ? 'border-red-500/40 bg-red-500/5'
-        : aberto ? 'border-[var(--primary)] bg-[var(--card)]'
-        : 'border-[var(--border)] bg-[var(--card)]'
-      }`}
-    >
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-base font-semibold text-[var(--text)] break-words">{produto.nome}</p>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+    <li className="border-b border-linha py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-60">
+          <p className="break-words text-[1.125rem] font-bold">{produto.nome}</p>
+          <p>
             <span>{fmtMoney(produto.precoCents)}</span>
-            {proprio ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="rounded-md bg-red-500/15 px-1.5 py-0.5 font-bold text-[var(--danger)]">Esgotado</span>
-                <span className="text-[var(--danger)]">{produto.voltaQuando}</span>
-              </>
-            ) : outro ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="rounded-md bg-[var(--primary-tint)] px-1.5 py-0.5 font-bold text-[var(--primary-hover)]">{outro.selo}</span>
-                <span>
-                  {outro.origem === 'categoria'
-                    ? outro.motivo === 'esgotado' ? 'a categoria está esgotada' : 'pelo horário da categoria'
-                    : outro.frase.replace(/\.$/, '').replace(/^./, c => c.toLowerCase())}
-                </span>
-              </>
-            ) : (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-semibold text-[var(--success)]">à venda</span>
-              </>
+            {proprio && <span className="font-semibold text-perigo">, esgotado, {produto.voltaQuando}</span>}
+            {outro && (
+              <span className="font-semibold">, {outro.origem === 'categoria'
+                ? outro.motivo === 'esgotado' ? 'fora de venda: a categoria está esgotada' : 'fora de venda pelo horário da categoria'
+                : outro.frase.replace(/\.$/, '').replace(/^./, c => c.toLowerCase())}
+              </span>
             )}
           </p>
         </div>
-
         {proprio ? (
-          <button
-            type="button"
-            disabled={ocupado}
-            onClick={() => onEscolher('disponivel')}
-            aria-label={`Voltar a vender ${produto.nome}`}
-            className="min-h-14 min-w-[9.5rem] flex-shrink-0 rounded-xl bg-[var(--success)] px-4 text-sm font-bold text-white hover:brightness-95 disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            {ocupado && <Loader2 size={16} className="animate-spin" />}
-            Voltar a vender
-          </button>
+          <Botao variante="primario" grande className="min-w-[11rem]" andamento={ocupado ? 'Devolvendo' : null} aria-label={`Voltar a vender ${produto.nome}`} onClick={() => onEscolher('disponivel')}>Voltar a vender</Botao>
         ) : aberto ? (
-          <button
-            type="button"
-            disabled={ocupado}
-            onClick={onFechar}
-            aria-label={`Não esgotar ${produto.nome}`}
-            className="min-h-14 min-w-14 flex-shrink-0 rounded-xl border border-[var(--border)] px-4 text-sm font-semibold text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50 flex items-center justify-center gap-1.5"
-          >
-            <X size={16} /> Não esgotar
-          </button>
+          <Botao grande className="min-w-[11rem]" disabled={ocupado} aria-label={`Não esgotar ${produto.nome}`} onClick={onFechar}>Não esgotar</Botao>
         ) : (
-          <button
-            type="button"
-            disabled={ocupado}
-            onClick={onAbrir}
-            aria-label={`Esgotar ${produto.nome}`}
-            className="min-h-14 min-w-[9.5rem] flex-shrink-0 rounded-xl border-2 border-red-500/50 px-4 text-sm font-bold text-[var(--danger)] hover:bg-red-500/10 disabled:opacity-50"
-          >
-            Esgotar
-          </button>
+          <Botao grande className="min-w-[11rem]" disabled={ocupado} aria-label={`Esgotar ${produto.nome}`} onClick={onAbrir}>Esgotar</Botao>
         )}
       </div>
 
       {aberto && !proprio && (
-        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label={`Até quando ${produto.nome} fica esgotado`}>
-          <button
-            type="button"
-            disabled={ocupado}
-            onClick={() => onEscolher('ate_abrir')}
-            className="min-h-16 rounded-xl bg-[var(--danger)] px-4 py-2 text-left text-white hover:brightness-95 disabled:opacity-50"
-          >
-            <span className="flex items-center gap-2 text-sm font-bold">
-              {ocupado && <Loader2 size={16} className="animate-spin" />}
-              Até a loja abrir de novo
-            </span>
-            <span className="block text-xs opacity-90">Volta sozinho no próximo expediente.</span>
-          </button>
-          <button
-            type="button"
-            disabled={ocupado}
-            onClick={() => onEscolher('ate_reativar')}
-            className="min-h-16 rounded-xl border-2 border-[var(--danger)] bg-[var(--card)] px-4 py-2 text-left text-[var(--danger)] hover:bg-red-500/10 disabled:opacity-50"
-          >
-            <span className="flex items-center gap-2 text-sm font-bold">
-              {ocupado && <Loader2 size={16} className="animate-spin" />}
-              Até eu reativar
-            </span>
-            <span className="block text-xs">Só volta quando alguém tocar em "Voltar a vender".</span>
-          </button>
+        <div className="mt-3 grid grid-cols-1 gap-2 rounded bg-azulejo p-3 sm:grid-cols-2" role="group" aria-label={`Até quando ${produto.nome} fica esgotado`}>
+          {([
+            ['ate_abrir', 'Até a loja abrir de novo', 'Volta sozinho no próximo expediente.'],
+            ['ate_reativar', 'Até eu reativar', 'Só volta quando alguém tocar em "Voltar a vender".'],
+          ] as const).map(([modo, titulo, ajuda]) => (
+            <button
+              key={modo}
+              type="button"
+              aria-disabled={ocupado || undefined}
+              onClick={() => { if (!ocupado) onEscolher(modo) }}
+              className={`min-h-16 rounded border px-4 py-2 text-left ${ocupado ? 'border-linha bg-linha-tabela text-grafite-medio' : 'border-campo bg-white hover:border-grafite'}`}
+            >
+              <span className="block font-bold">{ocupado ? 'Esgotando' : titulo}</span>
+              <span className="block">{ajuda}</span>
+            </button>
+          ))}
         </div>
       )}
-    </div>
+    </li>
   )
 }
 
@@ -192,7 +135,7 @@ export function Esgotar({ stores, notify }: Props) {
         setErro(res.error)
       }
     } catch {
-      if (!silencioso) setErro('sem resposta do servidor')
+      if (!silencioso) setErro('o servidor não respondeu')
     } finally {
       if (!silencioso) setCarregando(false)
     }
@@ -225,7 +168,7 @@ export function Esgotar({ stores, notify }: Props) {
       const res = await window.api.esgotarProduto(produto.id, modo, connectionId)
       if (!res.ok) {
         const acao = modo === 'disponivel' ? 'devolver' : 'esgotar'
-        notify(`Não deu para ${acao} ${produto.nome} · ${res.error}. O item segue como estava.`, 'erro')
+        notify(`Não deu para ${acao} ${produto.nome}: ${res.error}. O item segue como estava.`, 'erro')
         return
       }
       // Mostra o resultado na hora; a recarga logo abaixo traz o resto
@@ -248,10 +191,10 @@ export function Esgotar({ stores, notify }: Props) {
       setAbertoId(null)
       notify(modo === 'disponivel'
         ? `${produto.nome} voltou a vender no cardápio próprio`
-        : `${produto.nome} esgotado · ${res.voltaQuando ?? (modo === 'ate_reativar' ? 'até você reativar' : 'até a loja abrir de novo')}`)
+        : `${produto.nome} esgotado, ${res.voltaQuando ?? (modo === 'ate_reativar' ? 'até você reativar' : 'até a loja abrir de novo')}`)
       void carregar(true)
     } catch {
-      notify(`Não deu para concluir · sem resposta do servidor. ${produto.nome} segue como estava.`, 'erro')
+      notify(`Não deu para concluir: o servidor não respondeu. ${produto.nome} segue como estava.`, 'erro')
     } finally {
       emCurso.current = false
       setOcupadoId(null)
@@ -278,132 +221,65 @@ export function Esgotar({ stores, notify }: Props) {
   }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden">
-      <div className="p-3 space-y-2 border-b border-[var(--border)] flex-shrink-0">
-        <div className="flex items-center gap-2">
-          {stores.length > 1 && (
-            <select
-              value={connectionId}
-              onChange={e => setConnectionId(e.target.value)}
-              aria-label="Loja"
-              className="min-h-12 bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--primary)]"
-            >
-              {stores.map(s => <option key={s.id} value={s.id}>{s.storeName ?? 'Loja'}</option>)}
-            </select>
-          )}
-          <div className="relative flex-1">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-xmuted)]" />
-            <input
-              value={busca}
-              onChange={e => setBusca(e.target.value)}
-              placeholder="Buscar produto"
-              aria-label="Buscar produto"
-              className="w-full min-h-12 bg-[var(--card)] border border-[var(--border)] rounded-xl pl-10 pr-12 text-base text-[var(--text)] placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]"
-            />
-            {busca && (
-              <button
-                type="button"
-                onClick={() => setBusca('')}
-                aria-label="Limpar a busca"
-                className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--border-light)]"
-              >
-                <X size={16} />
-              </button>
+    <div className="flex h-full flex-col overflow-hidden text-base">
+      <div className="shrink-0 border-b border-linha px-4 pb-3 pt-4">
+        <div className="mx-auto max-w-[64rem]">
+          <TopoDaTela titulo="Esgotar um produto">
+            Vale para o cardápio próprio e o WhatsApp. No iFood e no 99Food, esgote no aplicativo de cada um.
+          </TopoDaTela>
+          <div className="flex flex-wrap gap-2">
+            {stores.length > 1 && (
+              <Selecao value={connectionId} onChange={e => setConnectionId(e.target.value)} aria-label="Loja" className="!w-auto font-semibold">
+                {stores.map(s => <option key={s.id} value={s.id}>{s.storeName ?? 'Loja'}</option>)}
+              </Selecao>
             )}
+            <Entrada type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar produto" aria-label="Buscar produto" className="min-w-0 flex-1 basis-60" />
+            <Escolha
+              rotulo="Quais produtos mostrar"
+              valor={soForaDeVenda ? 'fora' : 'todos'}
+              onMudar={v => setSoForaDeVenda(v === 'fora')}
+              opcoes={[{ valor: 'todos', rotulo: `Todos, ${totalProdutos}` }, { valor: 'fora', rotulo: `Fora de venda, ${totalForaDeVenda}` }]}
+            />
+            <Botao andamento={carregando && categorias.length > 0 ? 'Atualizando' : null} onClick={() => void carregar(false)}>Atualizar</Botao>
           </div>
-          <button
-            type="button"
-            onClick={() => void carregar(false)}
-            aria-label="Atualizar a lista de produtos"
-            title="Atualizar a lista de produtos"
-            className="min-h-12 w-12 flex-shrink-0 flex items-center justify-center rounded-xl border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
-          >
-            <RefreshCw size={16} className={carregando ? 'animate-spin' : ''} />
-          </button>
-        </div>
-
-        <div className="flex gap-1.5 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => setSoForaDeVenda(false)}
-            aria-pressed={!soForaDeVenda}
-            className={`min-h-10 px-3 rounded-lg text-xs font-semibold whitespace-nowrap ${!soForaDeVenda ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)]'}`}
-          >
-            Todos · {totalProdutos}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSoForaDeVenda(true)}
-            aria-pressed={soForaDeVenda}
-            className={`min-h-10 px-3 rounded-lg text-xs font-semibold whitespace-nowrap ${soForaDeVenda ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)]'}`}
-          >
-            Fora de venda · {totalForaDeVenda}
-          </button>
           {!termo && visiveis.length > 1 && (
-            <>
-              <span className="w-px flex-shrink-0 bg-[var(--border)] mx-1" aria-hidden="true" />
+            <nav aria-label="Categorias" className="-mb-1 mt-2 flex gap-1 overflow-x-auto">
               {visiveis.map(c => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => irParaCategoria(c.id)}
-                  className="min-h-10 px-3 rounded-lg text-xs font-semibold whitespace-nowrap bg-[var(--surface)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
-                >
-                  {c.nome}
-                </button>
+                <Botao key={c.id} variante="fantasma" className="shrink-0 !px-3" onClick={() => irParaCategoria(c.id)}>{c.nome}</Botao>
               ))}
-            </>
+            </nav>
           )}
         </div>
-
-        <p className="text-[11px] text-[var(--text-muted)]">
-          Vale para o cardápio próprio e o WhatsApp. No iFood e no 99Food, esgote pelo app de cada um: esta tela não mexe neles.
-        </p>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3">
-        {carregando && categorias.length === 0 ? (
-          <p className="text-center py-10 text-[var(--text-muted)] flex items-center justify-center gap-2 text-sm">
-            <Loader2 size={14} className="animate-spin" /> Carregando os produtos…
-          </p>
-        ) : erro && categorias.length === 0 ? (
-          <div className="text-center py-10 space-y-3">
-            <p className="text-sm text-[var(--danger)]">Não deu para carregar os produtos · {erro}</p>
-            <button
-              type="button"
-              onClick={() => void carregar(false)}
-              className="min-h-12 px-5 rounded-xl border border-[var(--border)] text-sm font-semibold hover:border-[var(--primary)] hover:text-[var(--primary)]"
-            >
-              Tentar de novo
-            </button>
-          </div>
-        ) : categorias.length === 0 ? (
-          <p className="text-center py-10 text-sm text-[var(--text-muted)] max-w-md mx-auto">
-            Nenhum produto ativo nesta loja. Os produtos cadastrados no painel aparecem aqui para esgotar num toque.
-          </p>
-        ) : visiveis.length === 0 ? (
-          <p className="text-center py-10 text-sm text-[var(--text-muted)] max-w-md mx-auto">
-            {termo
-              ? `Nenhum produto com "${busca.trim()}"${soForaDeVenda ? ' fora de venda' : ''}. Confira a grafia ou limpe a busca.`
-              : 'Tudo à venda agora. Quando você esgotar um produto, ele aparece aqui para voltar a vender.'}
-          </p>
-        ) : (
-          <div className="space-y-5 max-w-4xl mx-auto">
-            {visiveis.map(c => (
-              <section key={c.id} className="space-y-2">
-                <h3
-                  ref={el => { titulosRef.current[c.id] = el }}
-                  className="scroll-mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 px-1"
-                >
-                  <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">{c.nome}</span>
-                  {c.indisponivel && (
-                    <span className="text-xs font-semibold text-[var(--primary-hover)]">
-                      {c.indisponivel.motivo === 'esgotado'
-                        ? `categoria esgotada${c.voltaQuando ? ` · ${c.voltaQuando}` : ''} · reative pelo painel`
-                        : `${c.indisponivel.selo.replace(/^./, l => l.toLowerCase())} · ${c.indisponivel.frase.replace(/\.$/, '').replace(/^./, l => l.toLowerCase())}`}
-                    </span>
-                  )}
-                </h3>
+      <div className="flex-1 overflow-y-auto px-4 py-4">
+        <div className="mx-auto max-w-[64rem]">
+          {carregando && categorias.length === 0 ? (
+            <p>Carregando os produtos.</p>
+          ) : erro && categorias.length === 0 ? (
+            <>
+              <p className="mb-3 font-semibold text-perigo">Não deu para carregar os produtos: {erro}.</p>
+              <Botao variante="primario" onClick={() => void carregar(false)}>Tentar de novo</Botao>
+            </>
+          ) : categorias.length === 0 ? (
+            <p>Nenhum produto ativo nesta loja. Os produtos cadastrados no painel aparecem aqui.</p>
+          ) : visiveis.length === 0 ? (
+            <p>
+              {termo
+                ? `Nenhum produto com "${busca.trim()}"${soForaDeVenda ? ' fora de venda' : ''}. Confira a grafia ou limpe a busca.`
+                : 'Tudo à venda agora. O que você esgotar aparece aqui para voltar a vender.'}
+            </p>
+          ) : visiveis.map(c => (
+            <section key={c.id} className="mb-7">
+              <h2 ref={el => { titulosRef.current[c.id] = el }} className="scroll-mt-2 border-b-2 border-grafite pb-1.5 text-secao font-bold">{c.nome}</h2>
+              {c.indisponivel && (
+                <p className="pt-2 font-semibold">
+                  {c.indisponivel.motivo === 'esgotado'
+                    ? `Categoria inteira esgotada${c.voltaQuando ? `, ${c.voltaQuando}` : ''}. Reative pelo painel.`
+                    : c.indisponivel.frase}
+                </p>
+              )}
+              <ul>
                 {c.produtos.map(p => (
                   <LinhaProduto
                     key={p.id}
@@ -415,10 +291,10 @@ export function Esgotar({ stores, notify }: Props) {
                     onEscolher={modo => void escolher(p, modo)}
                   />
                 ))}
-              </section>
-            ))}
-          </div>
-        )}
+              </ul>
+            </section>
+          ))}
+        </div>
       </div>
     </div>
   )

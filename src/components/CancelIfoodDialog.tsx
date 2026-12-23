@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { IfoodCancelReason } from '../electron-api'
+import { Botao, Folha } from './pecas'
 
 /** Nome do marketplace pra tela — só isto muda entre os dois canais. */
 function nomeMarketplace(channel: string): string {
@@ -47,7 +48,7 @@ export function CancelIfoodDialog({
     window.api.getIfoodCancelReasons(orderId, connectionId)
       .then(res => {
         if (cancelled) return
-        if (!res.ok) { notifyRef.current(res.error || `Não deu para carregar os motivos · o ${marketplace} não respondeu`, 'erro'); onCloseRef.current(); return }
+        if (!res.ok) { notifyRef.current(res.error || `Não deu para carregar os motivos: o ${marketplace} não respondeu. Tente de novo.`, 'erro'); onCloseRef.current(); return }
         setReasons(res.reasons ?? [])
         setCode(res.reasons?.[0]?.code ?? '')
       })
@@ -62,67 +63,49 @@ export function CancelIfoodDialog({
     setSending(true)
     const res = await window.api.requestIfoodCancel(orderId, reason.code, reason.description, connectionId)
     setSending(false)
-    if (!res.ok) { notify(res.error || `Não deu para cancelar · o ${marketplace} recusou o pedido`, 'erro'); return }
-    notify(`Cancelamento enviado ao ${marketplace}`)
+    if (!res.ok) { notify(res.error || `Não deu para cancelar: o ${marketplace} recusou.`, 'erro'); return }
+    notify(`Cancelamento enviado. O pedido sai da fila quando o ${marketplace} confirmar.`)
     onRequested()
     onClose()
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Cancelar pedido do ${marketplace}`}
-        className="bg-[var(--card)] border border-[var(--border)] rounded-xl w-full max-w-md p-4 space-y-3"
-        onClick={e => e.stopPropagation()}
-      >
-        <h3 className="font-bold text-base">Cancelar pedido do {marketplace}</h3>
-
-        {loading ? (
-          <p className="text-xs text-[var(--text-muted)]">Buscando os motivos no {marketplace}…</p>
-        ) : reasons.length === 0 ? (
-          <p className="text-xs text-[var(--text-muted)]">
-            O {marketplace} não ofereceu nenhum motivo de cancelamento para este pedido agora.
-          </p>
-        ) : (
-          <>
-            <label className="block text-xs text-[var(--text-muted)]">
-              Motivo (escolhido entre os que o {marketplace} aceita para este pedido)
-              <select
-                value={code}
-                onChange={e => setCode(e.target.value)}
-                className="mt-1 w-full bg-[var(--surface)] border border-[var(--border)] rounded-lg px-2 py-2 text-sm text-[var(--text)]"
-              >
-                {reasons.map(reason => (
-                  <option key={reason.code} value={reason.code}>{reason.description}</option>
-                ))}
-              </select>
-            </label>
-            <p className="text-[10px] text-[var(--text-muted)]">
-              O {marketplace} pode recusar ou abrir disputa. O pedido só sai do kanban quando ele confirmar.
-            </p>
-          </>
-        )}
-
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            onClick={onClose}
-            aria-label="Manter pedido"
-            className="min-h-11 text-sm px-4 py-2 rounded-lg border border-[var(--border)] text-[var(--text)]"
+    <Folha
+      forma="centro"
+      titulo={`Cancelar pedido do ${marketplace}?`}
+      onFechar={onClose}
+      rodape={
+        <>
+          <Botao onClick={onClose}>Manter pedido</Botao>
+          <Botao
+            variante="perigo"
+            andamento={sending ? 'Enviando' : null}
+            falta={loading ? 'Buscando os motivos' : code ? null : 'Sem motivo disponível'}
+            onClick={() => void submit()}
           >
-            Manter pedido
-          </button>
-          <button
-            onClick={submit}
-            disabled={sending || loading || !code}
-            aria-label={`Pedir cancelamento ao ${marketplace}`}
-            className="min-h-11 text-sm px-4 py-2 rounded-lg border border-red-500/40 text-[var(--danger)] disabled:opacity-40"
-          >
-            {sending ? 'Enviando…' : 'Pedir cancelamento'}
-          </button>
-        </div>
-      </div>
-    </div>
+            Pedir cancelamento
+          </Botao>
+        </>
+      }
+    >
+      {loading ? (
+        <p>Buscando os motivos no {marketplace}.</p>
+      ) : reasons.length === 0 ? (
+        <p>O {marketplace} não ofereceu nenhum motivo de cancelamento para este pedido agora.</p>
+      ) : (
+        <>
+          <fieldset>
+            <legend className="mb-1 font-semibold">Por quê? O {marketplace} só aceita estes motivos.</legend>
+            {reasons.map(reason => (
+              <label key={reason.code} className="flex min-h-12 cursor-pointer items-center gap-3 border-b border-linha py-2 hover:bg-azulejo">
+                <input type="radio" name="motivo" value={reason.code} checked={code === reason.code} onChange={() => setCode(reason.code)} className="h-5 w-5 shrink-0 accent-verde" />
+                <span className={code === reason.code ? 'font-semibold' : ''}>{reason.description}</span>
+              </label>
+            ))}
+          </fieldset>
+          <p className="mt-3 text-grafite-medio">O {marketplace} pode recusar ou abrir uma contestação. O pedido só sai da fila quando ele confirmar.</p>
+        </>
+      )}
+    </Folha>
   )
 }

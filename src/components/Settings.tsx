@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Eye, EyeOff, KeyRound, Link2, MonitorDown, Play, Printer, Volume2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { DesktopConfig, DesktopConfigInput, PrinterInfo } from '../electron-api'
 import { playMessageAlert, playOrderAlert } from '../notification-sound'
 import { useConfirmar } from './Confirmar'
 import { SaudeDoBalcaoAndroid } from './SaudeDoBalcaoAndroid'
+import { Botao, Campo, Entrada, Interruptor, Selecao, TopoDaTela } from './pecas'
 
 interface Props {
   /** Chamado quando as lojas ligadas mudam (parear, remover). Mudar uma opção não chama. */
@@ -77,6 +78,23 @@ async function audioDestravado(): Promise<boolean> {
   }
 }
 
+/** A resposta aparece na seção em que a pessoa tocou, não no fim da página. */
+type Onde = 'topo' | 'lojas' | 'impressora' | 'som'
+interface Recado { onde: Onde; texto: string; erro: boolean }
+
+/** Título à esquerda, conteúdo à direita; em pé, um em cima do outro. */
+function Secao({ id, titulo, recado, children }: { id?: string; titulo: string; recado?: Recado | null; children: ReactNode }) {
+  return (
+    <section id={id} className="grid scroll-mt-2 gap-x-8 gap-y-3 border-t-2 border-grafite py-6 min-[900px]:grid-cols-[13rem_1fr]">
+      <h2 className="text-secao font-bold">{titulo}</h2>
+      <div className="min-w-0 space-y-5">
+        {children}
+        {recado && <p role={recado.erro ? 'alert' : 'status'} className={`font-semibold ${recado.erro ? 'text-perigo' : ''}`}>{recado.texto}</p>}
+      </div>
+    </section>
+  )
+}
+
 export function Settings({ onSaved }: Props) {
   const confirmar = useConfirmar()
   const [config, setConfig] = useState<DesktopConfig>(EMPTY_CONFIG)
@@ -85,8 +103,7 @@ export function Settings({ onSaved }: Props) {
   const [impressorasCarregadas, setImpressorasCarregadas] = useState(false)
   const [motivoSemImpressoras, setMotivoSemImpressoras] = useState<MotivoSemImpressoras | null>(null)
   const [salvo, setSalvo] = useState(false)
-  const [error, setError] = useState('')
-  const [aviso, setAviso] = useState('')
+  const [recado, setRecado] = useState<Recado | null>(null)
   const [showToken, setShowToken] = useState(false)
   const [novaUrl, setNovaUrl] = useState('')
   const [mostrarAvancado, setMostrarAvancado] = useState(false)
@@ -95,7 +112,12 @@ export function Settings({ onSaved }: Props) {
   // O campo do código LONGO some por padrão. Ele existe para quem já tinha o
   // token antigo anotado; o caminho normal agora é o de 8 caracteres.
   const [mostrarCodigoLongo, setMostrarCodigoLongo] = useState(false)
+  // Com a loja já ligada, ligar outra é raro: o campo só aparece quando pedido.
+  const [ligandoOutra, setLigandoOutra] = useState(false)
   const temporizadorSalvo = useRef<number | null>(null)
+  const falhou = (onde: Onde, texto: string) => setRecado({ onde, texto, erro: true })
+  const avisar = (onde: Onde, texto: string) => setRecado({ onde, texto, erro: false })
+  const recadoDe = (onde: Onde) => (recado?.onde === onde ? recado : null)
 
   // O app Android reaproveita esta tela; lá não existe "iniciar com o Windows"
   // e a impressora vem da lista de aparelhos Bluetooth pareados.
@@ -103,7 +125,7 @@ export function Settings({ onSaved }: Props) {
   const aparelho = naoEhDesktop ? 'este tablet' : 'este computador'
 
   useEffect(() => {
-    window.api.getConfig().then(setConfig).catch(() => setError('Não deu para ler as configurações · o aplicativo não respondeu'))
+    window.api.getConfig().then(setConfig).catch(() => falhou('topo', 'Não deu para ler as configurações: o aplicativo não respondeu. Feche e abra de novo.'))
     carregarImpressoras()
     return () => { if (temporizadorSalvo.current) window.clearTimeout(temporizadorSalvo.current) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -131,7 +153,7 @@ export function Settings({ onSaved }: Props) {
    * trocado nesse meio-tempo. Depois de gravar, relê a configuração do app.
    */
   async function salvarCampo(parcial: DesktopConfigInput) {
-    setError('')
+    setRecado(null)
     try {
       await window.api.saveConfig(parcial)
       await recarregar()
@@ -139,7 +161,7 @@ export function Settings({ onSaved }: Props) {
       if (temporizadorSalvo.current) window.clearTimeout(temporizadorSalvo.current)
       temporizadorSalvo.current = window.setTimeout(() => setSalvo(false), 2000)
     } catch (falha) {
-      setError(`Não deu para salvar · ${falha instanceof Error ? falha.message : 'o aplicativo não respondeu'}`)
+      falhou('topo', `Não deu para salvar: ${falha instanceof Error ? falha.message : 'o aplicativo não respondeu'}`)
       try { await recarregar() } catch { /* mantém a tela como está */ }
     }
   }
@@ -150,12 +172,13 @@ export function Settings({ onSaved }: Props) {
   }
 
   async function adicionarLoja() {
-    setError('')
+    setRecado(null)
     const resultado = await window.api.addConnection(novaUrl, desktopApiKey)
-    if (resultado.erro) { setError(resultado.erro); return }
+    if (resultado.erro) { falhou('lojas', resultado.erro); return }
 
     setNovaUrl('')
     setDesktopApiKey('')
+    setLigandoOutra(false)
     await recarregar()
     // Avisa a tela principal: ela precisa buscar os pedidos da loja nova e
     // perguntar o nome dela ao servidor.
@@ -164,14 +187,15 @@ export function Settings({ onSaved }: Props) {
 
   /** Caminho normal: 8 caracteres digitados aqui viram o token no cofre. */
   async function parearAparelho() {
-    setError('')
+    setRecado(null)
     setPareando(true)
     try {
       const resultado = await window.api.pairDevice(novaUrl, codigo)
-      if (resultado.erro) { setError(resultado.erro); return }
+      if (resultado.erro) { falhou('lojas', resultado.erro); return }
 
       setNovaUrl('')
       setCodigo('')
+      setLigandoOutra(false)
       await recarregar()
       onSaved()
     } finally {
@@ -195,390 +219,215 @@ export function Settings({ onSaved }: Props) {
   }
 
   async function testarImpressao() {
-    setError('')
-    setAviso('')
+    setRecado(null)
     // A impressora e a largura já foram gravadas quando a pessoa as escolheu.
     try {
       const resultado = await window.api.printOrder(PEDIDO_TESTE as never, config.scannerReady === 'true')
-      if (resultado.ok) setAviso('Teste enviado à impressora')
-      else setError(`Não deu para imprimir o teste · ${resultado.error || 'a impressora não confirmou'}`)
+      if (resultado.ok) avisar('impressora', 'Teste enviado. Confira se o papel saiu.')
+      else falhou('impressora', `Não deu para imprimir o teste: ${resultado.error || 'a impressora não confirmou'}`)
     } catch {
-      setError('Não deu para imprimir o teste · o aplicativo não respondeu')
+      falhou('impressora', 'Não deu para imprimir o teste: o aplicativo não respondeu.')
     }
   }
 
   async function testarSom(tocar: () => void) {
-    setError('')
-    setAviso('')
+    setRecado(null)
     const destravado = await audioDestravado()
     tocar()
-    if (destravado) setAviso('Som tocando. Se você não ouviu, aumente o volume do aparelho.')
-    else setError(`O áudio está bloqueado ${naoEhDesktop ? 'neste tablet' : 'neste computador'} · toque em qualquer parte da tela e teste de novo. Se continuar mudo, confira o volume e o modo silencioso.`)
+    if (destravado) avisar('som', 'Som tocando. Se você não ouviu, aumente o volume do aparelho.')
+    else falhou('som', `O som está bloqueado ${naoEhDesktop ? 'neste tablet' : 'neste computador'}. Toque em qualquer parte da tela e teste de novo. Se continuar mudo, confira o volume e o modo silencioso.`)
   }
 
-  const toggle = (key: 'autoPrint' | 'scannerReady' | 'autoStart', label: string, description: string) => (
-    <div className="flex items-center justify-between gap-4">
-      <div>
-        <p className="text-sm text-[var(--text)] font-medium">{label}</p>
-        <p className="text-xs text-[var(--text-muted)]">{description}</p>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={config[key] === 'true'}
-        aria-label={label}
-        onClick={() => mudarCampo(key, config[key] === 'true' ? 'false' : 'true')}
-        className={`relative w-12 h-7 flex-shrink-0 rounded-full transition-colors ${config[key] === 'true' ? 'bg-[var(--success)]' : 'bg-[var(--text-xmuted)]'}`}
-      >
-        <span className={`absolute top-1 left-1 w-5 h-5 bg-white rounded-full shadow transition-transform ${config[key] === 'true' ? 'translate-x-5' : ''}`} />
-      </button>
-    </div>
+  const interruptor = (key: 'autoPrint' | 'scannerReady' | 'autoStart', titulo: string, ajuda: string) => (
+    <Interruptor titulo={titulo} ajuda={ajuda} ligado={config[key] === 'true'} onMudar={v => mudarCampo(key, v ? 'true' : 'false')} />
   )
 
-  const larguraMm = config.printerWidth === '80' ? '80' : '58'
+  const comQr = config.scannerReady === 'true'
 
   return (
-    <div className="p-6 max-w-lg mx-auto space-y-6">
-      <div className="flex items-start justify-between gap-3">
+    <div className="mx-auto max-w-[64rem] px-4 py-4 text-base">
+      <TopoDaTela titulo="Configurações" acoes={<span role="status" aria-live="polite" className="font-bold text-verde">{salvo ? 'Salvo' : ''}</span>}>
+        Valem só para {aparelho} e mudam na hora, sem botão de salvar.
+      </TopoDaTela>
+      {recadoDe('topo') && <p role="alert" className="mb-4 font-semibold text-perigo">{recado?.texto}</p>}
+
+      <Secao id="config-lojas" titulo={`Lojas ${naoEhDesktop ? 'neste tablet' : 'neste computador'}`} recado={recadoDe('lojas')}>
+        {config.connections.length > 0 && (
+          <ul className="border-t border-linha">
+            {config.connections.map(conexao => (
+              <li key={conexao.id} className="flex items-center justify-between gap-3 border-b border-linha py-2">
+                <span className="min-w-0 break-words text-[1.125rem] font-bold">{conexao.label || 'Loja sem nome'}</span>
+                <Botao aria-label={`Desligar ${conexao.label || 'loja'} deste aparelho`} onClick={() => void removerLoja(conexao.id, conexao.label)}>Desligar</Botao>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {config.connections.length > 0 && !ligandoOutra ? <Botao onClick={() => setLigandoOutra(true)}>Ligar outra loja</Botao> : <>
+        {/* 8 caracteres grandes: alguém lê do celular e digita aqui. O token
+            real tem 47 e nunca passa por esta tela: vai do servidor ao cofre. */}
         <div>
-          <h2 className="text-xl font-bold">Configurações</h2>
-          <p className="text-sm text-[var(--text-muted)] mt-1">
-            As mudanças valem na hora, não precisa salvar.
-          </p>
+          <Campo
+            rotulo={config.connections.length === 0 ? 'Código para ligar a loja' : 'Código para ligar outra loja'}
+            ajuda={'No painel da loja, abra Integrações, toque em "Ligar um aparelho" e digite aqui o código de 8 letras e números.'}
+          >
+            {ligacao => (
+              <Entrada
+                {...ligacao}
+                inputMode="text"
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="XXXX-XXXX"
+                value={codigo.length > 4 ? `${codigo.slice(0, 4)}-${codigo.slice(4)}` : codigo}
+                onChange={event => setCodigo(event.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8))}
+                onKeyDown={event => { if (event.key === 'Enter' && codigo.length === 8 && !pareando) void parearAparelho() }}
+                className="!h-16 max-w-[20rem] font-display !text-titulo font-extrabold tracking-[0.08em]"
+              />
+            )}
+          </Campo>
+          <Botao
+            variante="primario"
+            grande
+            className="mt-3 w-full max-w-[20rem]"
+            andamento={pareando ? 'Ligando' : null}
+            falta={codigo.length === 8 ? null : codigo.length === 0 ? 'Digite o código' : codigo.length === 7 ? 'Falta 1 caractere' : `Faltam ${8 - codigo.length} caracteres`}
+            onClick={() => void parearAparelho()}
+          >
+            Ligar loja
+          </Botao>
         </div>
-        <span
-          role="status"
-          aria-live="polite"
-          className={`text-xs text-[var(--success)] pt-1.5 transition-opacity ${salvo ? 'opacity-100' : 'opacity-0'}`}
-        >
-          Salvo
-        </span>
-      </div>
+
+        <div className="space-y-3">
+          {/* O código já diz qual servidor procurar; só quem roda instalação própria precisa do endereço. */}
+          <div className="-ml-4 flex flex-wrap">
+            <Botao variante="fantasma" aria-expanded={mostrarAvancado} onClick={() => setMostrarAvancado(v => !v)}>{mostrarAvancado ? 'Esconder endereço do servidor' : 'Uso meu próprio servidor'}</Botao>
+            <Botao variante="fantasma" aria-expanded={mostrarCodigoLongo} onClick={() => setMostrarCodigoLongo(v => !v)}>{mostrarCodigoLongo ? 'Esconder código longo' : 'Tenho um código longo'}</Botao>
+          </div>
+          {mostrarAvancado && (
+            <Campo rotulo="Endereço do servidor">
+              {ligacao => <Entrada {...ligacao} type="url" placeholder="https://www.cardapia.shop" value={novaUrl} onChange={event => setNovaUrl(event.target.value)} />}
+            </Campo>
+          )}
+          {mostrarCodigoLongo && (
+            <>
+              <Campo rotulo="Código longo" ajuda="Começa com cpd_. É o código antigo, de antes do código de 8 caracteres.">
+                {ligacao => <Entrada {...ligacao} type={showToken ? 'text' : 'password'} autoComplete="off" value={desktopApiKey} onChange={event => setDesktopApiKey(event.target.value)} />}
+              </Campo>
+              <div className="flex flex-wrap gap-2">
+                <Botao falta={desktopApiKey.trim() ? null : 'Cole o código longo'} onClick={() => void adicionarLoja()}>Ligar com código longo</Botao>
+                <Botao variante="fantasma" onClick={() => setShowToken(v => !v)}>{showToken ? 'Ocultar código' : 'Mostrar código'}</Botao>
+              </div>
+            </>
+          )}
+        </div>
+        </>}
+      </Secao>
 
       {naoEhDesktop && <SaudeDoBalcaoAndroid />}
 
-      <section className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-[var(--shadow-sm)]">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text)] mb-1">
-          <Link2 size={15} className="text-[var(--primary)]" /> Lojas {naoEhDesktop ? 'neste tablet' : 'neste computador'}
-        </div>
-
-        {config.connections.length === 0 && (
-          <p className="text-xs text-[var(--text-muted)]">
-            Nenhuma loja ligada. Digite abaixo o código do painel para os pedidos aparecerem aqui.
-          </p>
-        )}
-
-        {config.connections.map(conexao => (
-          <div
-            key={conexao.id}
-            className="flex items-center gap-3 bg-[var(--card)] border border-[var(--border)] rounded-xl px-3 py-2.5"
-          >
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-[var(--text)] truncate">{conexao.label || 'Loja sem nome'}</p>
-              <p className="text-[11px] text-[var(--text-xmuted)] truncate">{conexao.apiBaseUrl}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void removerLoja(conexao.id, conexao.label)}
-              aria-label={`Desligar ${conexao.label || 'loja'} deste aparelho`}
-              className="min-h-10 text-[var(--danger)] hover:bg-red-500/10 rounded-lg px-3 py-2 text-xs"
-            >
-              Desligar
-            </button>
-          </div>
-        ))}
-
-        <div className="border-t border-[var(--border)] pt-3 space-y-2">
-          <p className="text-xs text-[var(--text-muted)] font-medium">
-            {config.connections.length === 0 ? 'Ligar loja' : 'Ligar outra loja'}
-          </p>
-
-          {/* 8 caracteres, grandes e espaçados: este campo é preenchido por
-              alguém lendo do celular e digitando aqui. O token real tem 47 e
-              nunca passa por esta tela — chega do servidor e vai pro cofre. */}
-          <input
-            inputMode="text"
-            autoCapitalize="characters"
-            spellCheck={false}
-            placeholder="XXXX-XXXX"
-            aria-label="Código de 8 caracteres do painel"
-            value={codigo.length > 4 ? `${codigo.slice(0, 4)}-${codigo.slice(4)}` : codigo}
-            onChange={event =>
-              setCodigo(event.target.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8))
-            }
-            onKeyDown={event => {
-              if (event.key === 'Enter' && codigo.length === 8 && !pareando) void parearAparelho()
-            }}
-            className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 text-center font-mono text-xl tracking-[0.25em] text-[var(--text)] placeholder:text-[var(--text-xmuted)] placeholder:tracking-[0.15em] focus:outline-none focus:border-[var(--primary)]"
-          />
-
-          <button
-            type="button"
-            onClick={parearAparelho}
-            disabled={codigo.length !== 8 || pareando}
-            aria-label="Ligar loja com o código"
-            className="w-full min-h-11 bg-[var(--primary)] hover:bg-[var(--primary-hover)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--primary-fg)] font-semibold rounded-xl py-2.5 text-sm transition-colors"
-          >
-            {pareando ? 'Ligando…' : 'Ligar loja'}
-          </button>
-
-          <p className="text-[11px] text-[var(--text-muted)] flex gap-1.5">
-            <KeyRound size={12} className="mt-px flex-shrink-0" />
-            No painel da loja, em Integrações, toque em &quot;Ligar um aparelho&quot; e digite
-            aqui o código de 8 caracteres. Duas lojas {naoEhDesktop ? 'no mesmo tablet' : 'no mesmo computador'} recebem
-            pedidos lado a lado.
-          </p>
-
-          <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
-            {/* O endereço fica escondido porque o código já diz qual servidor
-                procurar. Só quem roda em instalação própria precisa dele, e essa
-                pessoa sabe que precisa. */}
-            <button
-              type="button"
-              onClick={() => setMostrarAvancado(v => !v)}
-              className="min-h-9 text-xs text-[var(--text-muted)] hover:text-[var(--text)] underline"
-            >
-              {mostrarAvancado ? 'Esconder endereço do servidor' : 'Uso meu próprio servidor'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMostrarCodigoLongo(v => !v)}
-              className="min-h-9 text-xs text-[var(--text-muted)] hover:text-[var(--text)] underline"
-            >
-              {mostrarCodigoLongo ? 'Esconder código longo' : 'Tenho um código longo'}
-            </button>
-          </div>
-
-          {mostrarAvancado && (
-            <input
-              type="url"
-              placeholder="https://www.cardapia.shop"
-              aria-label="Endereço do servidor"
-              value={novaUrl}
-              onChange={event => setNovaUrl(event.target.value)}
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]"
-            />
-          )}
-
-          {mostrarCodigoLongo && (
-            <div className="space-y-2 rounded-xl border border-[var(--border)] p-3">
-              <div className="relative">
-                <input
-                  type={showToken ? 'text' : 'password'}
-                  placeholder="Código longo (cpd_…)"
-                  aria-label="Código longo"
-                  value={desktopApiKey}
-                  onChange={event => setDesktopApiKey(event.target.value)}
-                  className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)] pr-12"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowToken(current => !current)}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 p-2.5 text-[var(--text-muted)] hover:text-[var(--text)]"
-                  aria-label={showToken ? 'Ocultar código' : 'Mostrar código'}
-                >
-                  {showToken ? <EyeOff size={14} /> : <Eye size={14} />}
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={adicionarLoja}
-                disabled={!desktopApiKey.trim()}
-                aria-label="Ligar loja com o código longo"
-                className="w-full min-h-11 bg-[var(--card)] hover:bg-[var(--border)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--text)] font-semibold rounded-xl py-2 text-sm transition-colors border border-[var(--border)]"
-              >
-                Ligar com código longo
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-[var(--shadow-sm)]">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text)] mb-1">
-          <Printer size={15} className="text-[var(--primary)]" /> Impressora térmica
-        </div>
-        <div>
-          <label className="block text-xs text-[var(--text-muted)] mb-1 font-medium" htmlFor="printer-name">Impressora ({larguraMm} mm)</label>
+      <Secao id="config-impressora" titulo="Impressora" recado={recadoDe('impressora')}>
+        <div className="grid gap-4 min-[600px]:grid-cols-2">
           {printers.length > 0 ? (
-            <select
-              id="printer-name"
-              value={config.printerName}
-              onChange={event => mudarCampo('printerName', event.target.value)}
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--primary)]"
-            >
-              <option value="">— Selecionar impressora —</option>
-              {printers.map(printer => <option key={printer.name} value={printer.name}>{printer.displayName || printer.name}</option>)}
-            </select>
+            <Campo rotulo="Qual impressora" erro={impressorasCarregadas && !config.printerName ? 'Escolha uma: sem ela a comanda não sai.' : null}>
+              {ligacao => (
+                <Selecao {...ligacao} value={config.printerName} onChange={event => mudarCampo('printerName', event.target.value)}>
+                  <option value="">Escolher impressora</option>
+                  {printers.map(printer => <option key={printer.name} value={printer.name}>{printer.displayName || printer.name}</option>)}
+                </Selecao>
+              )}
+            </Campo>
           ) : naoEhDesktop ? (
             // No tablet a impressora é a pareada por Bluetooth; digitar um nome
             // aqui não levaria a lugar nenhum.
-            <div className="space-y-2">
-              {!impressorasCarregadas ? (
-                <p className="text-xs text-[var(--text-muted)] bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5">
-                  Procurando impressoras pareadas…
-                </p>
-              ) : motivoSemImpressoras === 'permissao' ? (
-                <p className="text-xs text-[var(--danger)] bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-2.5">
-                  Não deu para listar as impressoras · o app não tem permissão de Bluetooth. Libere nos ajustes do app e volte aqui.
-                </p>
-              ) : motivoSemImpressoras === 'bluetooth' ? (
-                <p className="text-xs text-[var(--danger)] bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-2.5">
-                  Não deu para listar as impressoras · o Bluetooth do tablet está desligado. Ligue e toque em Atualizar.
-                </p>
-              ) : motivoSemImpressoras === 'outro' ? (
-                <p className="text-xs text-[var(--danger)] bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-2.5">
-                  Não deu para listar as impressoras · o Android não respondeu. Toque em Atualizar.
-                </p>
-              ) : (
-                <p className="text-xs text-[var(--text-muted)] bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5">
-                  Nenhuma impressora pareada. Ligue a impressora, pareie nas configurações de Bluetooth do Android e toque em Atualizar.
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {motivoSemImpressoras === 'permissao' && (
-                  <button
-                    type="button"
-                    onClick={abrirAjustesDoApp}
-                    aria-label="Abrir ajustes do app"
-                    className="min-h-11 text-sm px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] font-semibold"
-                  >
-                    Abrir ajustes do app
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => { setImpressorasCarregadas(false); carregarImpressoras() }}
-                  aria-label="Atualizar lista de impressoras"
-                  className="min-h-11 text-sm px-4 py-2 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--primary)] text-[var(--text-muted)] transition-colors"
-                >
-                  Atualizar
-                </button>
+            <div>
+              <p className="mb-1 font-semibold">Qual impressora</p>
+              <p className={motivoSemImpressoras ? 'font-semibold text-perigo' : ''}>
+                {!impressorasCarregadas ? 'Procurando impressoras pareadas.'
+                  : motivoSemImpressoras === 'permissao' ? 'O aplicativo não tem permissão de Bluetooth. Libere nos ajustes do aplicativo e volte aqui.'
+                  : motivoSemImpressoras === 'bluetooth' ? 'O Bluetooth do tablet está desligado. Ligue e procure de novo.'
+                  : motivoSemImpressoras === 'outro' ? 'Não deu para listar as impressoras: o Android não respondeu. Procure de novo.'
+                  : 'Nenhuma impressora pareada. Ligue a impressora, pareie nas configurações de Bluetooth do Android e procure de novo.'}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {motivoSemImpressoras === 'permissao' && <Botao onClick={abrirAjustesDoApp}>Abrir ajustes do aplicativo</Botao>}
+                <Botao aria-label="Atualizar lista de impressoras" onClick={() => { setImpressorasCarregadas(false); carregarImpressoras() }}>Procurar de novo</Botao>
               </div>
             </div>
           ) : (
-            <input
-              id="printer-name"
-              placeholder="Nome da impressora (ex.: POS-58)"
-              value={config.printerName}
-              onChange={event => update('printerName', event.target.value)}
-              onBlur={event => void salvarCampo({ printerName: event.target.value })}
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--text-xmuted)] focus:outline-none focus:border-[var(--primary)]"
-            />
+            <Campo rotulo="Qual impressora" ajuda="Escreva o nome como aparece no Windows.">
+              {ligacao => (
+                <Entrada
+                  {...ligacao}
+                  placeholder="POS-58"
+                  value={config.printerName}
+                  onChange={event => update('printerName', event.target.value)}
+                  onBlur={event => void salvarCampo({ printerName: event.target.value })}
+                />
+              )}
+            </Campo>
           )}
+          <Campo rotulo="Largura do papel">
+            {ligacao => (
+              <Selecao {...ligacao} value={config.printerWidth} onChange={event => mudarCampo('printerWidth', event.target.value)}>
+                <option value="58">58 mm, a mais comum</option>
+                <option value="80">80 mm</option>
+              </Selecao>
+            )}
+          </Campo>
         </div>
-        <div>
-          <label className="block text-xs text-[var(--text-muted)] mb-1 font-medium" htmlFor="printer-width">Largura do papel</label>
-          <select
-            id="printer-width"
-            value={config.printerWidth}
-            onChange={event => mudarCampo('printerWidth', event.target.value)}
-            className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--primary)]"
-          >
-            <option value="58">58 mm (32 colunas) — padrão</option>
-            <option value="80">80 mm (48 colunas)</option>
-          </select>
-        </div>
-        {toggle('autoPrint', 'Impressão automática', 'Imprime a comanda assim que um pedido novo chega.')}
-        {toggle(
-          'scannerReady',
-          'Marcar pedido como pronto pelo QR',
-          naoEhDesktop
-            ? 'Imprime o QR na comanda e ativa a leitura do QR neste tablet.'
-            : 'Imprime o QR na comanda e ativa a leitura pelo leitor de código ligado neste computador.'
-        )}
-        {config.autoPrint === 'true' && (
-          <div>
-            <label className="block text-xs text-[var(--text-muted)] mb-1 font-medium" htmlFor="autoprint-channels">Imprimir automaticamente</label>
-            <select
-              id="autoprint-channels"
-              value={config.autoPrintChannels}
-              onChange={event => mudarCampo('autoPrintChannels', event.target.value)}
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--primary)]"
-            >
-              <option value="all">Todos os pedidos</option>
-              <option value="own">Só dos canais da loja (cardápio próprio, WhatsApp e balcão)</option>
-              <option value="ifood">Só de marketplace (iFood e 99Food)</option>
-            </select>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              Escolha &quot;Só dos canais da loja&quot; se o app do marketplace (iFood, 99Food) já imprime as comandas dele.
-            </p>
-          </div>
-        )}
-        {config.autoPrint === 'true' && (
-          <div>
-            <label className="block text-xs text-[var(--text-muted)] mb-1 font-medium" htmlFor="print-copies">Vias por pedido</label>
-            <select
-              id="print-copies"
-              value={config.printCopies}
-              onChange={event => mudarCampo('printCopies', event.target.value)}
-              className="w-full bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 text-sm text-[var(--text)] focus:outline-none focus:border-[var(--primary)]"
-            >
-              <option value="1">1 via — padrão</option>
-              <option value="2">2 vias (cozinha + sacola)</option>
-              <option value="3">3 vias</option>
-            </select>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1">
-              Vale só para a impressão automática. Reimprimir pelo cartão do pedido sai sempre com uma via.
-            </p>
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={() => void testarImpressao()}
-          disabled={!config.printerName}
-          aria-label={config.scannerReady === 'true' ? 'Testar impressão e QR' : 'Testar impressão'}
-          className="flex items-center gap-1.5 min-h-11 text-sm px-4 py-2 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--primary)] text-[var(--text-muted)] transition-colors disabled:opacity-40"
-        >
-          <Printer size={14} /> {config.scannerReady === 'true' ? 'Testar impressão e QR' : 'Testar impressão'}
-        </button>
-        <p className="text-[11px] text-[var(--text-muted)]">
-          {config.scannerReady === 'true'
-            ? (naoEhDesktop
-                ? 'Depois de imprimir, leia o QR da comanda de teste. O app confirma na tela sem alterar nenhum pedido.'
-                : 'Depois de imprimir, deixe o Cardapia em primeiro plano e leia o QR da comanda de teste. O aplicativo confirma na tela sem alterar nenhum pedido.')
-            : 'Ative a opção acima para incluir e testar o QR da comanda.'}
-        </p>
-      </section>
 
-      <section className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-[var(--shadow-sm)]">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text)] mb-1">
-          <Volume2 size={15} className="text-[var(--primary)]" /> Som de notificação
+        <div className="border-t border-linha">
+          {interruptor('autoPrint', 'Imprimir sozinho', 'A comanda sai assim que o pedido novo chega.')}
+          {interruptor('scannerReady', 'Marcar pronto pelo QR da comanda', naoEhDesktop
+            ? 'Imprime o QR na comanda e lê o QR neste tablet.'
+            : 'Imprime o QR na comanda e lê pelo leitor de código ligado neste computador.')}
         </div>
-        <p className="text-xs text-[var(--text-muted)]">
-          {naoEhDesktop ? 'Este tablet usa' : 'Este computador usa'} o som que a loja escolheu no painel, em Pedidos, no botão &quot;Som&quot;. A escolha vale para todos os aparelhos.
-        </p>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => void testarSom(playOrderAlert)}
-            aria-label="Testar som de pedido"
-            className="flex items-center gap-1.5 min-h-11 text-sm px-4 py-2 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--primary)] text-[var(--text-muted)] transition-colors"
-          >
-            <Play size={14} /> Testar som de pedido
-          </button>
-          <button
-            type="button"
-            onClick={() => void testarSom(playMessageAlert)}
-            aria-label="Testar som de mensagem"
-            className="flex items-center gap-1.5 min-h-11 text-sm px-4 py-2 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--primary)] text-[var(--text-muted)] transition-colors"
-          >
-            <Play size={14} /> Testar som de mensagem
-          </button>
+
+        {config.autoPrint === 'true' && (
+          <div className="grid gap-4 min-[600px]:grid-cols-2">
+            <Campo rotulo="Imprimir sozinho quais pedidos" ajuda="Se o aplicativo do iFood ou do 99Food já imprime a comanda dele, escolha só os da loja.">
+              {ligacao => (
+                <Selecao {...ligacao} value={config.autoPrintChannels} onChange={event => mudarCampo('autoPrintChannels', event.target.value)}>
+                  <option value="all">Todos</option>
+                  <option value="own">Só da loja: cardápio, WhatsApp e balcão</option>
+                  <option value="ifood">Só do iFood e do 99Food</option>
+                </Selecao>
+              )}
+            </Campo>
+            <Campo rotulo="Vias por pedido" ajuda="Só na impressão automática. Imprimir pelo pedido aberto sai com uma via.">
+              {ligacao => (
+                <Selecao {...ligacao} value={config.printCopies} onChange={event => mudarCampo('printCopies', event.target.value)}>
+                  <option value="1">1 via</option>
+                  <option value="2">2 vias, cozinha e sacola</option>
+                  <option value="3">3 vias</option>
+                </Selecao>
+              )}
+            </Campo>
+          </div>
+        )}
+
+        <div>
+          <Botao falta={config.printerName ? null : 'Escolha a impressora para testar'} onClick={() => void testarImpressao()}>{comQr ? 'Testar impressão e QR' : 'Testar impressão'}</Botao>
+          {comQr && <p className="mt-2 text-grafite-medio">Depois leia o QR da comanda de teste{naoEhDesktop ? '' : ' com o Cardápia aberto na frente'}. A tela confirma sem mexer em pedido nenhum.</p>}
         </div>
-      </section>
+      </Secao>
+
+      <Secao titulo="Som" recado={recadoDe('som')}>
+        <p>O som é o que a loja escolheu no painel, em Pedidos, no botão &quot;Som&quot;, e vale para todos os aparelhos.</p>
+        <div className="flex flex-wrap gap-2">
+          <Botao onClick={() => void testarSom(playOrderAlert)}>Ouvir som de pedido</Botao>
+          <Botao onClick={() => void testarSom(playMessageAlert)}>Ouvir som de mensagem</Botao>
+        </div>
+      </Secao>
 
       {!naoEhDesktop && (
-      <section className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-4 space-y-3 shadow-[var(--shadow-sm)]">
-        <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text)] mb-1">
-          <MonitorDown size={15} className="text-[var(--primary)]" /> Sistema
-        </div>
-        {toggle('autoStart', 'Iniciar com o Windows', 'Abre o Cardapia sozinho quando o computador ligar.')}
-      </section>
+        <Secao titulo="Computador">
+          <div className="border-t border-linha">
+            {interruptor('autoStart', 'Abrir com o Windows', 'O Cardápia abre sozinho quando o computador ligar.')}
+          </div>
+        </Secao>
       )}
-
-      {aviso && !error && <p role="status" className="text-[var(--text-muted)] text-xs bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2">{aviso}</p>}
-      {error && <p role="alert" className="text-[var(--danger)] text-xs bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-2">{error}</p>}
     </div>
   )
 }
