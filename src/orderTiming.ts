@@ -10,7 +10,8 @@ import { ehMarketplace } from './types'
  *   duração a somar em `created_at`, apesar do "Unit: second" da doc sugerir
  *   isso à primeira leitura). Cai para a meta genérica da loja se vier
  *   ausente/zerado (fica zerado até a loja confirmar o pedido).
- * Pedido próprio: `created_at + prepTargetMinutes` (0 = sem contagem).
+ * Pedido próprio, e marketplace sem prazo: entrada na fila + minutos de aceitar
+ *   + minutos de preparar (`prazoDaEtapa`; preparo zerado = sem contagem).
  * Terminal: congela; devolve o tempo total.
  * Pedido agendado (`scheduled_for`, canal próprio): tudo acima conta a partir
  *   de quando ele ENTRA NA FILA (`entraNaFilaEm`, o horário agendado menos
@@ -114,11 +115,29 @@ function timestampAlvo99Food(payload: Record<string, unknown> | null | undefined
   return segundos != null ? segundos * 1000 : null
 }
 
-export function preparoInfo(
-  order: TimingOrder,
-  prepTargetMinutes: number,
-  agora: number = agoraServidor()
-): PreparoInfo {
+/** Os limites de tempo da loja, em minutos. Zero ou ausente = não contar aquela etapa. */
+export interface PrazosDaLoja {
+  confirm_target_minutes?: number | null
+  prep_target_minutes?: number | null
+  ready_target_minutes?: number | null
+}
+
+/**
+ * Prazo somado até o fim da etapa, a partir da entrada na fila. Preparar conta
+ * também o tempo de aceitar, e sair conta os três: é a regra do painel, e a
+ * cor e o relógio do cartão leem a mesma soma. Nulo = etapa sem prazo.
+ * Cópia de `prazoDaEtapa` do app web (sincronizada em 23/12/2026).
+ */
+export function prazoDaEtapa(prazos: PrazosDaLoja, etapa: 'aceitar' | 'preparar' | 'sair'): number | null {
+  const aceitar = Math.max(0, prazos.confirm_target_minutes ?? 0)
+  const preparar = Math.max(0, prazos.prep_target_minutes ?? 0)
+  const sair = Math.max(0, prazos.ready_target_minutes ?? 0)
+  if (etapa === 'aceitar') return aceitar || null
+  if (etapa === 'preparar') return preparar ? aceitar + preparar : null
+  return sair ? aceitar + preparar + sair : null
+}
+
+export function preparoInfo(order: UrgenciaOrder, agora: number = agoraServidor()): PreparoInfo {
   const isTerminal = order.status === 'delivered' || order.status === 'cancelled'
 
   if (isTerminal) {
@@ -138,19 +157,12 @@ export function preparoInfo(
   }
 
   let alvoISO: string | null = null
-  if (order.channel === 'ifood') {
-    alvoISO = ifoodDeliveryDateTime(order.external_payload)
-  } else if (order.channel === '99food') {
-    const alvoMs99 = timestampAlvo99Food(order.external_payload, 'expected_cook_eta')
-    if (alvoMs99 != null) {
-      alvoISO = new Date(alvoMs99).toISOString()
-    } else if (prepTargetMinutes > 0) {
-      alvoISO = new Date(inicioDaContagem(order) + prepTargetMinutes * 60000).toISOString()
-    }
-  } else if (prepTargetMinutes > 0) {
-    // Agendado: conta da entrada na fila, não da criação.
-    alvoISO = new Date(inicioDaContagem(order) + prepTargetMinutes * 60000).toISOString()
-  }
+  const alvoMs99 = order.channel === '99food' ? timestampAlvo99Food(order.external_payload, 'expected_cook_eta') : null
+  if (order.channel === 'ifood') alvoISO = ifoodDeliveryDateTime(order.external_payload)
+  else if (alvoMs99 != null) alvoISO = new Date(alvoMs99).toISOString()
+  // Sem prazo do marketplace, vale o da loja. Agendado conta da entrada na fila.
+  const prazo = prazoDaEtapa(order, 'preparar')
+  if (!alvoISO && prazo !== null) alvoISO = new Date(inicioDaContagem(order) + prazo * 60000).toISOString()
 
   if (!alvoISO) {
     return { terminal: false, totalMin: null, alvoISO: null, restanteMin: null, atrasado: false }
@@ -162,12 +174,8 @@ export function preparoInfo(
 
 export type NivelUrgencia = 'fresca' | 'aquecendo' | 'atrasada'
 
-interface UrgenciaOrder extends TimingOrder {
-  /** Limites por etapa do pedido próprio (carimbados na listagem). */
-  confirm_target_minutes?: number | null
-  prep_target_minutes?: number | null
-  ready_target_minutes?: number | null
-}
+/** Com os limites por etapa da loja, carimbados na listagem. */
+interface UrgenciaOrder extends TimingOrder, PrazosDaLoja {}
 
 /**
  * Nível de urgência do pedido, para a COR do cartão (faixa lateral + fundo).
@@ -205,19 +213,12 @@ export function nivelUrgencia(order: UrgenciaOrder, agora: number = agoraServido
   if (order.channel === 'ifood') {
     const iso = ifoodDeliveryDateTime(order.external_payload)
     alvoMs = iso ? new Date(iso).getTime() : null
-  } else {
-    if (order.channel === '99food') alvoMs = timestampAlvo99Food(order.external_payload, 'expected_cook_eta')
-    if (alvoMs == null) {
-      const confirmar = Math.max(0, order.confirm_target_minutes ?? 0)
-      const preparar = Math.max(0, order.prep_target_minutes ?? 0)
-      const aguardar = Math.max(0, order.ready_target_minutes ?? 0)
-      // Soma cumulativa até a etapa atual.
-      const janelaMin =
-        order.status === 'ready_to_pickup' ? confirmar + preparar + aguardar
-        : order.status === 'preparing'     ? confirmar + preparar
-        : confirmar // pending / awaiting_payment / paid
-      if (janelaMin > 0) alvoMs = criadoMs + janelaMin * 60000
-    }
+  } else if (order.channel === '99food') {
+    alvoMs = timestampAlvo99Food(order.external_payload, 'expected_cook_eta')
+  }
+  if (alvoMs == null) {
+    const prazo = prazoDaEtapa(order, order.status === 'ready_to_pickup' ? 'sair' : order.status === 'preparing' ? 'preparar' : 'aceitar')
+    if (prazo !== null) alvoMs = criadoMs + prazo * 60000
   }
 
   if (alvoMs == null) return null
