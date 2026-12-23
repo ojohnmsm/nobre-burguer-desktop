@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "noEmit": true, "baseUrl": "..", "target": "ES2022", "types": ["vite/client"] },
+  "include": [".", "../src"]
+}
