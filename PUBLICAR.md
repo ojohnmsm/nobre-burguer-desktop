@@ -36,6 +36,17 @@ hospeda são a mesma infraestrutura.
 A versão em `package.json` precisa ser **maior** que a publicada, e a tag deve
 corresponder a ela.
 
+O `package-lock.json` guarda a mesma versão em dois lugares: suba os dois juntos
+(`npm version 1.1.X --no-git-tag-version` faz isso).
+
+## Se for montar o instalador na sua máquina
+
+Nunca de uma pasta em que `node_modules` é junção (atalho para o de outra
+pasta). O electron-builder não reconhece as dependências, monta o `.exe` sem
+avisar e o aplicativo morre ao abrir com "Cannot find module 'fs-extra'". Use
+uma pasta com `node_modules` de verdade. Na nuvem isso não acontece: lá roda
+`npm ci`.
+
 ## Atenção ao appId
 
 O `appId` mudou de `com.nobreburguer.desktop` para `shop.cardapia.desktop` na
