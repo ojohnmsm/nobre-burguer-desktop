@@ -340,7 +340,7 @@ export function textoEntrega99Food(order: TimingOrder, agora: number = agoraServ
 
   const aoVivo = (payload as { _entrega_ao_vivo_99food?: unknown })._entrega_ao_vivo_99food
   const dados = aoVivo && typeof aoVivo === 'object' ? aoVivo as Record<string, unknown> : null
-  const nome = dados && typeof dados.riderName === 'string' && dados.riderName.trim() ? dados.riderName.trim() : null
+  const nome = dados && typeof dados.riderName === 'string' ? nomeLegivel(dados.riderName) : null
   const quem = nome ? `Entregador ${nome}` : 'Entregador da 99Food'
   const estagio = dados ? numeroPositivo(dados.deliveryStatus) : null
 
@@ -449,7 +449,7 @@ export function entregadorDoPedido(order: PedidoComEntregador, agora: number = a
 
   const d = order.ifood_driver
   if (order.channel === 'ifood' && d) {
-    const base = { fonte: 'ifood' as const, nome: d.nome, rotaChave: d.rotaId ? `ifood:${d.rotaId}` : null }
+    const base = { fonte: 'ifood' as const, nome: nomeLegivel(d.nome), rotaChave: d.rotaId ? `ifood:${d.rotaId}` : null }
     if (d.estagio === 'coletou') return { ...base, estagio: 'coletou', chegaEmMin: null, chegaAs: null, naLojaHaMin: null }
     if (d.estagio === 'na_loja') {
       const desde = d.chegouEm ? Date.parse(d.chegouEm) : Number.NaN
@@ -497,6 +497,15 @@ export function entregadorDoPedido(order: PedidoComEntregador, agora: number = a
     }
   }
   return null
+}
+
+/** As plataformas mandam "CAUA DE SOUZA": na tela, "Caua de Souza". */
+export function nomeLegivel(nome: string | null): string | null {
+  const limpo = nome?.trim().replace(/\s+/g, ' ')
+  if (!limpo) return null
+  return limpo.split(' ')
+    .map((p, i) => (i > 0 && /^(de|da|do|das|dos|e)$/i.test(p) ? p.toLowerCase() : p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()))
+    .join(' ')
 }
 
 /** "CAUA DE SOUZA DE OLIVEIRA" → "Caua S." — o portal mostra assim, e cabe no cartão. */

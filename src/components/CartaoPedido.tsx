@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, TriangleAlert } from 'lucide-react'
 import type { Order, OrderStatus } from '../types'
 import { orderLabel } from '../orderLabel'
 import { proximaEtapa } from '../orderFlow'
@@ -90,19 +90,23 @@ function VerPedido() {
 
 /**
  * Só quando há aviso, o que é raro. Fora do botão do cartão porque leva a outro
- * lugar: o pedido aberto já no histórico dele. Sem placa amarela e sem som, para
- * não disputar com quem está parado esperando.
+ * lugar: o pedido aberto já no aviso. Pesa pela letra e pelo ícone: a placa
+ * amarela é do tempo e do que o cliente pediu. A área de toque sobe por cima do
+ * respiro do cartão (`-mt-5 pt-4`) para o texto ficar junto das linhas de cima.
  */
 function SinalDoEntregador({ order, feito, onAbrir }: PropsDoCartao) {
-  if (feito || !order.entregador_historico?.aviso) return null
+  const aviso = order.entregador_historico?.aviso
+  if (feito || !aviso) return null
   return (
     <button
       type="button"
       onClick={() => onAbrir(order.id, true)}
       aria-haspopup="dialog"
-      className="foco-dentro flex min-h-[3rem] w-full items-center rounded px-3 text-left font-semibold leading-tight text-verde underline underline-offset-2 hover:bg-azulejo"
+      className="foco-dentro relative -mt-5 flex min-h-[3rem] w-full items-start gap-2 rounded px-3 pb-3 pt-4 text-left font-bold leading-snug hover:underline"
     >
-      Entregador: veja o histórico
+      <TriangleAlert size={20} strokeWidth={2.5} aria-hidden className="shrink-0" />
+      <span className="min-w-0 flex-1">Entregador: {aviso.resumo}</span>
+      <ChevronRight size={20} strokeWidth={2.5} aria-hidden className="shrink-0 text-verde" />
     </button>
   )
 }

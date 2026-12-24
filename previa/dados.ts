@@ -239,19 +239,21 @@ export function montarCenario(nomes: string[]): Cenario {
   if (tem('entregador')) pedidos = doze().filter(o => o.channel === 'ifood' || o.channel === '99food')
   if (tem('so-preparo')) pedidos = doze().filter(o => o.status !== 'pending')
   // A 99Food pronta com o entregador ainda no caminho.
-  // Um a caminho (99Food) e um na loja (iFood), como o servidor escreve.
-  let faltaODaLoja = true
+  // Um a caminho (99Food) e, na loja (iFood), um com o pedido no fogo e um com ele pronto.
+  const naLoja = new Set<string>()
   if (tem('aviso-entregador')) pedidos = pedidos.map(o => {
     const chamados = (nome: string) => [
       { id: uuid(), nome: 'BRENO SALES', oQueHouve: 'Trocado antes de chegar à loja, depois de 4 min', motivoLoja: null },
       { id: uuid(), nome, oQueHouve: 'Em andamento', motivoLoja: null },
     ]
     if (o.channel === '99food' && o.status === 'ready_to_pickup') return { ...o, external_payload: entregador99(120, 'LUIS FERNANDO', 7, 'codigo'), entregador_historico: {
-      aviso: { etapa: 'a_caminho' as const, texto: 'Luis está a caminho. Em 90 dias, 2 dos 5 pedidos dele aqui foram cancelados depois que ele pegou. A 99Food não informou o motivo.', oQueFazer: 'Se ele demorar, abra o pedido no app da 99Food e mande um lembrete.' },
+      aviso: { etapa: 'a_caminho' as const, resumo: '2 de 5 cancelados depois que pegou', texto: 'Luis está a caminho. Em 90 dias, 2 dos 5 pedidos que ficaram com ele aqui foram cancelados depois que ele pegou. A 99Food não informou o motivo.', oQueFazer: 'Se ele demorar, abra o pedido no app da 99Food e mande um lembrete.' },
       chamados: chamados('LUIS FERNANDO'),
     } }
-    if (faltaODaLoja && o.ifood_driver) { faltaODaLoja = false; return { ...o, ifood_driver: { estagio: 'na_loja' as const, nome: 'Marcos Paulo', veiculo: 'MOTORBIKE', chegouEm: daqui(-4) }, entregador_historico: {
-      aviso: { etapa: 'na_loja' as const, texto: 'Marcos está na loja. Em 90 dias, 2 dos 6 pedidos dele aqui tiveram problema: 1 vez veio com o pedido pronto e não levou, 1 vez pegou e outro entregador teve de assumir.', oQueFazer: 'Entregue o pedido na mão dele e confira se ele saiu. Se for embora sem levar, abra o pedido no Gestor de Pedidos do iFood e toque em Fale com o iFood.' },
+    if (o.ifood_driver && ['preparing', 'ready_to_pickup'].includes(o.status) && !naLoja.has(o.status)) { naLoja.add(o.status); return { ...o, ifood_driver: { estagio: 'na_loja' as const, nome: 'Marcos Paulo', veiculo: 'MOTORBIKE', chegouEm: daqui(-4) }, entregador_historico: {
+      aviso: { etapa: 'na_loja' as const, resumo: '2 de 6 pedidos com problema', texto: 'Marcos está na loja. Em 90 dias, 2 dos 6 pedidos que ficaram com ele aqui tiveram problema: 1 vez veio com o pedido pronto e não levou, 1 vez pegou e outro entregador teve de assumir.', oQueFazer: o.status === 'ready_to_pickup'
+        ? 'Entregue o pedido na mão dele e confira se ele saiu. Se for embora sem levar, abra o pedido no Gestor de Pedidos do iFood e toque em Fale com o iFood.'
+        : 'O pedido ainda não está pronto. Quando ficar, entregue na mão dele e confira se ele saiu.' },
       chamados: chamados('MARCOS PAULO'),
     } } }
     return o
