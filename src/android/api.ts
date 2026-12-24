@@ -993,6 +993,16 @@ const api: Window['api'] = {
     }
   },
 
+  marcarEntregador: (orderId, designacaoId, motivo, connectionId) =>
+    tentar(async () => {
+      await desktopRequest(
+        `/api/desktop/orders/${encodeURIComponent(orderId)}/entregador`,
+        { method: 'PATCH', body: { designacao: designacaoId, motivo } },
+        connectionId
+      )
+      return {}
+    }, 'Não deu para marcar. Tente de novo.'),
+
   onPrintError: (cb) => erroDeImpressao.assinar(cb),
   onFalhaImpressao: (cb) => falhaDeImpressao.assinar(cb),
   onSaude: (cb) => {

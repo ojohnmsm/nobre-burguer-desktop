@@ -351,6 +351,8 @@ declare global {
       getCasos: () => Promise<{ casos: CasoAtendente[] }>
       /** `escolha`: id de uma resposta do cartão, `livre` (com `texto`) ou `encerrar`. */
       resolverCaso: (casoId: string, escolha: string, texto: string | null, connectionId?: string) => Promise<ResolverCasoResult>
+      /** Marca o que aconteceu com o entregador, em lista fechada. `null` desfaz. */
+      marcarEntregador: (orderId: string, designacaoId: string, motivo: string | null, connectionId?: string) => Promise<{ ok: boolean; error?: string }>
       onPrintError: (callback: (error: string) => void) => () => void
       /** Saúde do app (conexões, relógio, impressora). Emitido a cada ciclo do vigia e uma vez ao assinar. Pode faltar em build antigo: use `?.`. */
       onSaude?: (callback: (saude: SaudeApp) => void) => () => void

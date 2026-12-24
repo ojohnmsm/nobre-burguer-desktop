@@ -67,6 +67,7 @@ export function instalarApiFalsa() {
     respondIfoodDispute: async () => { cenario.disputas = []; return { ok: true } },
     getCasos: async () => ({ casos: cenario.casos }),
     resolverCaso: async () => { cenario.casos = []; return { ok: true, mensagemEnviada: true, aviso: null } },
+    marcarEntregador: async () => ({ ok: true }),
     onPrintError: nada,
     onSaude: f => { setTimeout(() => f(cenario.saude), 30); return () => {} },
     onFalhaImpressao: f => { cenario.falhas.forEach(x => setTimeout(() => f(x), 50)); return () => {} },

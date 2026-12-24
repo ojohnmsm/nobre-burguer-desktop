@@ -109,6 +109,11 @@ export interface Order {
    * continua sendo o valor da loja.
    */
   cobranca_marketplace?: CobrancaMarketplace | null
+  /** Aviso e nomes chamados para este pedido (iFood e 99Food). Ausente em servidor antigo. */
+  entregador_historico?: {
+    aviso: { texto: string; oQueFazer: string } | null
+    chamados: { id: string; nome: string | null; oQueHouve: string; motivoLoja: string | null }[]
+  }
   /** Estágio do entregador do iFood, anexado na listagem. */
   ifood_driver?: {
     estagio: 'a_caminho' | 'na_loja' | 'coletou'

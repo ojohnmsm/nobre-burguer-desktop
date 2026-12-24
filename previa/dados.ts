@@ -239,6 +239,13 @@ export function montarCenario(nomes: string[]): Cenario {
   if (tem('entregador')) pedidos = doze().filter(o => o.channel === 'ifood' || o.channel === '99food')
   if (tem('so-preparo')) pedidos = doze().filter(o => o.status !== 'pending')
   // A 99Food pronta com o entregador ainda no caminho.
+  if (tem('aviso-entregador')) pedidos = pedidos.map(o => o.channel === '99food' && o.status === 'ready_to_pickup' ? { ...o, entregador_historico: {
+    aviso: { texto: 'Luis já foi chamado para 5 pedidos daqui e não entregou nenhum: 5 pedidos cancelados com ele.', oQueFazer: 'Se ele não chegar, abra o pedido no app da 99Food: dá para mandar um lembrete ou avisar que ele não veio. Depois da entrega, dá para bloquear quem você não quer mais.' },
+    chamados: [
+      { id: uuid(), nome: 'BRENO SALES', oQueHouve: 'Trocado antes de chegar', motivoLoja: null },
+      { id: uuid(), nome: 'LUIS FERNANDO', oQueHouve: 'Em andamento', motivoLoja: null },
+    ],
+  } } : o)
   if (tem('99-a-caminho')) pedidos = pedidos.map(o => o.channel === '99food' && o.status === 'ready_to_pickup' ? { ...o, external_payload: entregador99(120, 'LUIS FERNANDO', 7, '2198') } : o)
   if (duas) pedidos = daLojaB(pedidos)
   const semNet = tem('sem-internet')

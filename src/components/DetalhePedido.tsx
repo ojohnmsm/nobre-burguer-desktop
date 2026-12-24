@@ -9,6 +9,7 @@ import { codigoEntrega99Food, entregadorPorExtenso, ETAPA_EM_PALAVRAS, fraseDaCo
 import { quando, textoEspera } from '../quando'
 import { DinheiroDoPedido, esperaA99Food, fraseEsperaA99Food } from './CartaoPedido'
 import { useConfirmar } from './Confirmar'
+import { EntregadorDoPedido } from './EntregadorDoPedido'
 import { Botao, CanalPedido, Folha } from './pecas'
 
 /**
@@ -175,6 +176,7 @@ export function DetalhePedido({ order, agora, outros, enviando, onFechar, onStat
         {corrida && <p className="mt-1 font-semibold">{corrida.texto}</p>}
         {order.channel === 'ifood' && order.ifood_pickup_code && <Codigo rotulo="Código de coleta" codigo={order.ifood_pickup_code} />}
         {codigo99Food && <Codigo rotulo={codigo99Food.tipo === 'retirada' ? 'Código de retirada' : 'Código de entrega'} codigo={codigo99Food.codigo} />}
+        <EntregadorDoPedido order={order} />
       </Bloco>
 
       <Bloco titulo="Dinheiro">

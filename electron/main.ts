@@ -1632,6 +1632,19 @@ ipcMain.handle('resolver-caso', async (_e, casoId: string, escolha: string, text
   }
 })
 
+ipcMain.handle('marcar-entregador', async (_e, orderId: string, designacaoId: string, motivo: string | null, connectionId?: string) => {
+  try {
+    await desktopRequest(
+      `/api/desktop/orders/${encodeURIComponent(orderId)}/entregador`,
+      { method: 'PATCH', body: JSON.stringify({ designacao: designacaoId, motivo }) },
+      connectionId
+    )
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Não deu para marcar. Tente de novo.' }
+  }
+})
+
 ipcMain.handle('acknowledge-order', async (_e, orderId: string, connectionId?: string) => {
   try {
     await desktopRequest(`/api/desktop/orders/${encodeURIComponent(orderId)}/acknowledge`, {

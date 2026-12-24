@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('api', {
   getCasos: () => ipcRenderer.invoke('get-casos'),
   resolverCaso: (casoId: string, escolha: string, texto: string | null, connectionId?: string) =>
     ipcRenderer.invoke('resolver-caso', casoId, escolha, texto, connectionId),
+  marcarEntregador: (orderId: string, designacaoId: string, motivo: string | null, connectionId?: string) =>
+    ipcRenderer.invoke('marcar-entregador', orderId, designacaoId, motivo, connectionId),
   onPrintError:      (cb: (err: string) => void) => {
     // removeListener com a referência, não removeAllListeners — aquele
     // apagaria também um segundo assinante deste canal que viesse a existir,
