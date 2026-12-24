@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react'
 import type { Order, OrderStatus } from '../types'
 import { orderLabel } from '../orderLabel'
 import { proximaEtapa } from '../orderFlow'
+import { entregadorDoPedido } from '../orderTiming'
 import { observacaoSemAgendamento } from '../agendamento'
 import { avisoDoEntregador, faltaNoIfood, fraseDoDinheiro, montagemDoItem, PRAZO_IFOOD_MIN, precisaAceite, quantosItens, tempoDoPedido, type CorDaEspera, type TempoDoPedido } from '../pedido'
 import { Botao, CanalPedido } from './pecas'
@@ -100,7 +101,7 @@ function Acao({ order, agora, onAvancar, enviando, feito, corridaPresa }: PropsD
     return <p role="status" className="mx-3 mb-3 flex min-h-toque items-center font-semibold leading-tight">{feito}</p>
   }
   if (corridaPresa && !enviando) return null
-  if (esperaA99Food(order, agora) && !enviando) return <p className="mx-3 mb-3 font-semibold leading-snug">{ESPERA_A_99FOOD}</p>
+  if (esperaA99Food(order, agora) && !enviando) return <p className="mx-3 mb-3 font-semibold leading-snug">{fraseEsperaA99Food(order, agora)}</p>
   if (!proxima && !enviando) return null
   return (
     <div className="px-3 pb-3">
@@ -117,7 +118,12 @@ function Acao({ order, agora, onAvancar, enviando, feito, corridaPresa }: PropsD
   )
 }
 
-export const ESPERA_A_99FOOD = 'Entregue a sacola ao entregador. A 99Food avisa quando sair.'
+/** Só manda entregar a sacola quando já há a quem entregar. */
+export function fraseEsperaA99Food(order: Order, agora: number): string {
+  const estagio = entregadorDoPedido(order, agora)?.estagio
+  const chegou = estagio === 'na_loja' || estagio === 'coletou'
+  return `${chegou ? 'Entregue a sacola ao entregador' : 'Quando o entregador chegar, entregue a sacola'}. A 99Food avisa quando sair.`
+}
 
 /** Pronto e sem botão: quem despacha é o entregador da 99Food, e o aviso vem dela. */
 export function esperaA99Food(order: Order, agora: number): boolean {

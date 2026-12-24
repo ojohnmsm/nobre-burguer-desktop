@@ -7,7 +7,7 @@ import { horaLocal, preparoInfo } from '../orderTiming'
 import { observacaoSemAgendamento, rotuloCurtoAgendado } from '../agendamento'
 import { codigoEntrega99Food, entregadorPorExtenso, ETAPA_EM_PALAVRAS, fraseDaCorrida, fraseDoDinheiro, montagemDoItem, precisaAceite, telefoneLegivel, type Companheiro } from '../pedido'
 import { quando, textoEspera } from '../quando'
-import { DinheiroDoPedido, ESPERA_A_99FOOD, esperaA99Food } from './CartaoPedido'
+import { DinheiroDoPedido, esperaA99Food, fraseEsperaA99Food } from './CartaoPedido'
 import { useConfirmar } from './Confirmar'
 import { Botao, CanalPedido, Folha } from './pecas'
 
@@ -143,7 +143,7 @@ export function DetalhePedido({ order, agora, outros, enviando, onFechar, onStat
         <LinhaPreparo order={order} agora={agora} />
         {doMarketplace && order.status === 'out_for_delivery' && <p>{marketplaceComArtigo(order.channel).O} conclui quando o entregador finalizar.</p>}
         {order.channel === 'ifood' && order.status === 'ready_to_pickup' && !proxima && <p>O iFood conclui o pedido sozinho.</p>}
-        {esperaA99Food(order, agora) && !corrida?.presa && <p className="font-semibold">{ESPERA_A_99FOOD}</p>}
+        {esperaA99Food(order, agora) && !corrida?.presa && <p className="font-semibold">{fraseEsperaA99Food(order, agora)}</p>}
       </div>
 
       <Bloco titulo="Montar">
