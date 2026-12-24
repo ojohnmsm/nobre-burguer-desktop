@@ -7,6 +7,7 @@ import { buildReceiptEscPos, buildReceiptHtml, printRawEscPos, ImpressaoAmbiguaE
 import { orderLabel, origemLabel } from './receiptFormat'
 import { pastaDoLog, registrar } from './log'
 import { enderecoGravado, enderecoNovo } from '../src/enderecoServidor'
+import { lerCardapio } from '../src/cardapio'
 
 // ── Atualização automática ────────────────────────────────────────────────
 // O instalador e o latest.yml ficam nas releases do GitHub, conforme
@@ -1674,7 +1675,7 @@ ipcMain.handle('get-stores', async () => {
 
   const nomes = await Promise.allSettled(
     conexoes.map((c) =>
-      desktopRequest<{ storeName: string | null; ifoodConectado?: boolean; ifoodPollingParadoSegundos?: number | null }>(
+      desktopRequest<{ storeName: string | null; ifoodConectado?: boolean; ifoodPollingParadoSegundos?: number | null; is_open_override?: boolean; pausada_ate?: string | null }>(
         '/api/desktop/loja',
         {},
         c.id
@@ -1698,6 +1699,7 @@ ipcMain.handle('get-stores', async () => {
       online: r.status === 'fulfilled',
       ifoodConectado: r.status === 'fulfilled' ? Boolean(r.value.ifoodConectado) : false,
       ifoodPollingParadoSegundos: r.status === 'fulfilled' ? r.value.ifoodPollingParadoSegundos ?? null : null,
+      ...lerCardapio(r.status === 'fulfilled' ? r.value : null),
     }
   })
 

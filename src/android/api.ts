@@ -3,6 +3,7 @@ import { Preferences } from '@capacitor/preferences'
 import { orderLabel } from '../../electron/receiptFormat'
 import type { DesktopConfigInput, EstadoConexao, FalhaImpressao, ResultadoImpressao, SaudeApp } from '../electron-api'
 import { enderecoGravado, enderecoNovo } from '../enderecoServidor'
+import { lerCardapio } from '../cardapio'
 import { buildReceiptEscPos, paraBase64 } from './escpos'
 import type { CardapiaAndroidApi, MotivoSemImpressoras, SaudeDoBalcao } from './global'
 
@@ -1005,7 +1006,7 @@ const api: Window['api'] = {
     const conexoes = getConnections()
     const nomes = await Promise.allSettled(
       conexoes.map((c) =>
-        desktopRequest<{ storeName: string | null; ifoodConectado?: boolean; ifoodPollingParadoSegundos?: number | null }>(
+        desktopRequest<{ storeName: string | null; ifoodConectado?: boolean; ifoodPollingParadoSegundos?: number | null; is_open_override?: boolean; pausada_ate?: string | null }>(
           '/api/desktop/loja',
           {},
           c.id
@@ -1028,6 +1029,7 @@ const api: Window['api'] = {
         online: r.status === 'fulfilled',
         ifoodConectado: r.status === 'fulfilled' ? Boolean(r.value.ifoodConectado) : false,
         ifoodPollingParadoSegundos: r.status === 'fulfilled' ? r.value.ifoodPollingParadoSegundos ?? null : null,
+        ...lerCardapio(r.status === 'fulfilled' ? r.value : null),
       }
     })
 

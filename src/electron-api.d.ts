@@ -87,6 +87,19 @@ export type ResolverCasoResult =
   | { ok: true; mensagemEnviada: boolean; aviso: string | null }
   | { ok: false; error: string }
 
+/** Uma loja ligada neste aparelho, como o servidor dela respondeu por último. */
+export interface LojaLigada {
+  id: string
+  storeName: string | null
+  online: boolean
+  ifoodConectado: boolean
+  ifoodPollingParadoSegundos: number | null
+  /** Chave geral do cardápio próprio. Nulo: o servidor não disse. */
+  cardapioLigado: boolean | null
+  /** Pausa com hora para acabar (ISO), ou nulo. */
+  pausadaAte: string | null
+}
+
 export interface StorePauseState {
   ok: boolean
   error?: string
@@ -97,6 +110,8 @@ export interface StorePauseState {
     overrideAtivo: boolean
     /** O relógio: está dentro de uma janela de funcionamento agora. */
     dentroDoHorario: boolean
+    /** Pausa com hora para acabar (ISO). Ausente em servidor antigo. */
+    pausadaAte?: string | null
   }
   ifood?: {
     conectada: boolean
@@ -302,7 +317,7 @@ declare global {
       criarPedidoBalcao: (pedido: PedidoBalcaoInput, connectionId?: string) => Promise<CriarPedidoBalcaoResult>
       /** Categorias e produtos ativos da loja, com o estado de venda de agora — para a tela Esgotar. */
       getProdutosEsgotar: (connectionId?: string) => Promise<ProdutosEsgotarResult>
-      /** Esgota o produto (até abrir de novo / até reativar) ou devolve à venda. Só o canal próprio: não mexe no iFood nem no 99Food. */
+      /** Esgota o produto (até abrir de novo / até reativar) ou devolve à venda. Só o canal próprio: não mexe no iFood nem na 99Food. */
       esgotarProduto: (productId: string, modo: ModoEsgotado, connectionId?: string) => Promise<EsgotarProdutoResult>
       acknowledgeOrder: (id: string, connectionId?: string) => Promise<boolean>
       getIfoodCancelReasons: (id: string, connectionId?: string) => Promise<{ ok: boolean; reasons?: IfoodCancelReason[]; error?: string }>
@@ -331,7 +346,7 @@ declare global {
       onNewOrder: (callback: (info: { id: string; label: string; canal: string; customerName: string; isPickup: boolean }) => void) => () => void
       /** Lista completa e pronta de pedidos, empurrada pelo processo principal — não é mais o renderer quem busca. */
       onOrdersUpdated: (callback: (orders: Order[]) => void) => () => void
-      getStores: () => Promise<{ id: string; storeName: string | null; online: boolean; ifoodConectado: boolean; ifoodPollingParadoSegundos: number | null }[]>
+      getStores: () => Promise<LojaLigada[]>
       addConnection: (url: string, token: string) => Promise<{ erro?: string }>
       /** Troca o código curto de pareamento pelo token longo e liga a loja. */
       pairDevice: (url: string, code: string) => Promise<{ erro?: string; storeName?: string | null }>
