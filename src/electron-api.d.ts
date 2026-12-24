@@ -112,6 +112,8 @@ export interface StorePauseState {
     dentroDoHorario: boolean
     /** Pausa com hora para acabar (ISO). Ausente em servidor antigo. */
     pausadaAte?: string | null
+    /** A pausa acaba com a loja fora do horário: quando ela abre de verdade, "amanhã às 11h". Ausente em servidor antigo. */
+    abreDepoisDaPausa?: string | null
   }
   ifood?: {
     conectada: boolean

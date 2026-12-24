@@ -25,6 +25,13 @@ export function ateQuando(iso: string, agora: number): string {
   return quando(iso, agora).replace(/^hoje, /, '')
 }
 
+/** "às 23:10"; em outro dia, "amanhã às 00:10" ou "em 26/12 às 11:00". Para depois de um verbo. */
+export function acabaQuando(iso: string, agora: number): string {
+  const texto = ateQuando(iso, agora)
+  if (!texto.includes(', ')) return `às ${texto}`
+  return `${/^\d/.test(texto) ? 'em ' : ''}${texto.replace(', ', ' às ')}`
+}
+
 /** "fechado" ou "pausado até 21:06". */
 export function comoEsta(parado: { ate: string | null }, agora: number): string {
   return parado.ate ? `pausado até ${ateQuando(parado.ate, agora)}` : 'fechado'

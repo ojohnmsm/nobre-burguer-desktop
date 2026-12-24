@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { StorePauseState } from '../electron-api'
-import { ateQuando } from '../cardapio'
+import { acabaQuando, ateQuando } from '../cardapio'
 import { useConfirmar } from './Confirmar'
 import { Botao, Folha } from './pecas'
 
@@ -119,8 +119,13 @@ function BlocoLoja({ loja, unica, notify, aoMudar, aoMudarCardapio }: {
   const dentroDoHorario = lojaInfo?.dentroDoHorario ?? true
   const lojaAberta = lojaInfo?.aberta ?? true // efetivo: chave geral E horário
   const pausadaAte = lojaInfo?.pausadaAte
-  // O servidor desliga `overrideAtivo` nas duas pausas; a que tem hora volta sozinha.
-  const lojaTexto = !overrideAtivo ? (pausadaAte ? `Pausado até ${horaCurta(pausadaAte)}. Volta sozinho.` : 'Fechado até você reabrir')
+  const abreDepois = lojaInfo?.abreDepoisDaPausa
+  // O servidor desliga `overrideAtivo` nas duas pausas; a que tem hora volta sozinha,
+  // a não ser que acabe com a loja fora do horário: aí vale quando ela abre.
+  const lojaTexto = !overrideAtivo
+    ? !pausadaAte ? 'Fechado até você reabrir'
+      : abreDepois ? `A pausa acaba ${acabaQuando(pausadaAte, Date.now())}. Abre ${abreDepois}.`
+      : `Pausado até ${horaCurta(pausadaAte)}. Volta sozinho.`
     : !dentroDoHorario ? 'Fechado pelo horário. Abre sozinho na hora configurada.'
     : lojaAberta ? 'Aberto' : 'Fechado'
   const ifood = estado?.ifood
