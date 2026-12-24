@@ -8,6 +8,7 @@ import { orderLabel, origemLabel } from './receiptFormat'
 import { pastaDoLog, registrar } from './log'
 import { enderecoGravado, enderecoNovo } from '../src/enderecoServidor'
 import { lerCardapio } from '../src/cardapio'
+import { lerMarketplaces } from '../src/esgotado'
 
 // ── Atualização automática ────────────────────────────────────────────────
 // O instalador e o latest.yml ficam nas releases do GitHub, conforme
@@ -1497,9 +1498,10 @@ ipcMain.handle('criar-pedido-balcao', async (_e, pedido: unknown, connectionId?:
   }
 })
 
-// ── Esgotar produto (canal próprio) ───────────────────────────────────────
+// ── Esgotar produto ───────────────────────────────────────────────────────
 // O servidor calcula tudo: "até a loja abrir de novo" sai do horário da loja,
 // e a frase de quando volta já vem pronta. O app só mostra e devolve o modo.
+// Também fecha no iFood e na 99Food, e `marketplaces` diz como foi lá.
 ipcMain.handle('get-produtos-esgotar', async (_e, connectionId?: string) => {
   try {
     const data = await desktopRequest<{ categorias: unknown[] }>('/api/desktop/produtos', {}, connectionId)
@@ -1511,12 +1513,12 @@ ipcMain.handle('get-produtos-esgotar', async (_e, connectionId?: string) => {
 
 ipcMain.handle('esgotar-produto', async (_e, productId: string, modo: string, connectionId?: string) => {
   try {
-    const data = await desktopRequest<{ id: string; sold_out_until: string | null; voltaQuando: string | null }>(
+    const data = await desktopRequest<{ id: string; sold_out_until: string | null; voltaQuando: string | null; marketplaces?: { frase?: string | null; problema?: boolean } | null }>(
       `/api/desktop/produtos/${encodeURIComponent(productId)}/esgotado`,
       { method: 'POST', body: JSON.stringify({ modo }) },
       connectionId
     )
-    return { ok: true, id: data.id, esgotadoAte: data.sold_out_until ?? null, voltaQuando: data.voltaQuando ?? null }
+    return { ok: true, id: data.id, esgotadoAte: data.sold_out_until ?? null, voltaQuando: data.voltaQuando ?? null, marketplaces: lerMarketplaces(data.marketplaces) }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'O servidor não confirmou a mudança' }
   }

@@ -4,6 +4,7 @@ import { orderLabel } from '../../electron/receiptFormat'
 import type { DesktopConfigInput, EstadoConexao, FalhaImpressao, ResultadoImpressao, SaudeApp } from '../electron-api'
 import { enderecoGravado, enderecoNovo } from '../enderecoServidor'
 import { lerCardapio } from '../cardapio'
+import { lerMarketplaces } from '../esgotado'
 import { buildReceiptEscPos, paraBase64 } from './escpos'
 import type { CardapiaAndroidApi, MotivoSemImpressoras, SaudeDoBalcao } from './global'
 
@@ -880,12 +881,12 @@ const api: Window['api'] = {
 
   esgotarProduto: async (productId, modo, connectionId) => {
     try {
-      const data = await desktopRequest<{ id: string; sold_out_until: string | null; voltaQuando: string | null }>(
+      const data = await desktopRequest<{ id: string; sold_out_until: string | null; voltaQuando: string | null; marketplaces?: { frase?: string | null; problema?: boolean } | null }>(
         `/api/desktop/produtos/${encodeURIComponent(productId)}/esgotado`,
         { method: 'POST', body: { modo } },
         connectionId
       )
-      return { ok: true, id: data.id, esgotadoAte: data.sold_out_until ?? null, voltaQuando: data.voltaQuando ?? null }
+      return { ok: true, id: data.id, esgotadoAte: data.sold_out_until ?? null, voltaQuando: data.voltaQuando ?? null, marketplaces: lerMarketplaces(data.marketplaces) }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : 'O servidor não confirmou a mudança' }
     }

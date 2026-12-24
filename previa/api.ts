@@ -42,7 +42,7 @@ export function instalarApiFalsa() {
       await espera(300)
       const voltaQuando = modo === 'disponivel' ? null : modo === 'ate_abrir' ? 'volta amanhã às 18h' : 'até você reativar'
       esgotaveis = esgotaveis.map(c => ({ ...c, produtos: c.produtos.map(p => p.id === id ? { ...p, voltaQuando, esgotadoAte: voltaQuando, indisponivel: null } : p) }))
-      return { ok: true, id, esgotadoAte: voltaQuando, voltaQuando }
+      return { ok: true, id, esgotadoAte: voltaQuando, voltaQuando, marketplaces: { frase: modo === 'disponivel' ? 'Aberto de novo no iFood e na 99Food.' : 'Fechado também no iFood e na 99Food.', problema: false } }
     },
     acknowledgeOrder: async id => { pedidos = pedidos.map(o => o.id === id ? { ...o, acknowledged_at: new Date().toISOString() } : o); return true },
     getIfoodCancelReasons: async () => ({ ok: true, reasons: [

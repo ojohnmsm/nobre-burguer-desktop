@@ -183,7 +183,11 @@ export type ProdutosEsgotarResult =
 export type ModoEsgotado = 'ate_abrir' | 'ate_reativar' | 'disponivel'
 
 export type EsgotarProdutoResult =
-  | { ok: true; id: string; esgotadoAte: string | null; voltaQuando: string | null }
+  | {
+      ok: true; id: string; esgotadoAte: string | null; voltaQuando: string | null
+      /** O que aconteceu no iFood e na 99Food, em frase pronta do servidor. Nulo sem marketplace ligado ou em servidor antigo. */
+      marketplaces: { frase: string; problema: boolean } | null
+    }
   | { ok: false; error: string }
 
 export interface PedidoBalcaoItemInput {
@@ -319,7 +323,7 @@ declare global {
       criarPedidoBalcao: (pedido: PedidoBalcaoInput, connectionId?: string) => Promise<CriarPedidoBalcaoResult>
       /** Categorias e produtos ativos da loja, com o estado de venda de agora — para a tela Esgotar. */
       getProdutosEsgotar: (connectionId?: string) => Promise<ProdutosEsgotarResult>
-      /** Esgota o produto (até abrir de novo / até reativar) ou devolve à venda. Só o canal próprio: não mexe no iFood nem na 99Food. */
+      /** Esgota o produto (até abrir de novo / até reativar) ou devolve à venda, no cardápio próprio e também no iFood e na 99Food ligados. */
       esgotarProduto: (productId: string, modo: ModoEsgotado, connectionId?: string) => Promise<EsgotarProdutoResult>
       acknowledgeOrder: (id: string, connectionId?: string) => Promise<boolean>
       getIfoodCancelReasons: (id: string, connectionId?: string) => Promise<{ ok: boolean; reasons?: IfoodCancelReason[]; error?: string }>

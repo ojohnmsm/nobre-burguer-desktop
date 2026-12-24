@@ -16,8 +16,8 @@ import { Botao, Entrada, Escolha, Selecao, TopoDaTela } from './pecas'
  *
  * O servidor faz as contas (até quando é "até a loja abrir de novo", a frase
  * de quando volta, se a categoria ou o horário barram o item). Aqui só se
- * mostra e se devolve o modo escolhido. Vale só para o canal próprio: a rota
- * não mexe no iFood nem na 99Food, e a tela diz isso.
+ * mostra e se devolve o modo escolhido. O servidor também fecha e reabre o
+ * item no iFood e na 99Food ligados, e manda a frase de como foi lá.
  */
 
 type Notify = (mensagem: string, tipo?: 'info' | 'erro') => void
@@ -189,9 +189,10 @@ export function Esgotar({ stores, notify }: Props) {
         }),
       })))
       setAbertoId(null)
-      notify(modo === 'disponivel'
+      const feito = modo === 'disponivel'
         ? `${produto.nome} voltou a vender no cardápio próprio`
-        : `${produto.nome} esgotado, ${res.voltaQuando ?? (modo === 'ate_reativar' ? 'até você reativar' : 'até a loja abrir de novo')}`)
+        : `${produto.nome} esgotado, ${res.voltaQuando ?? (modo === 'ate_reativar' ? 'até você reativar' : 'até a loja abrir de novo')}`
+      notify(res.marketplaces ? `${feito}. ${res.marketplaces.frase}` : feito, res.marketplaces?.problema ? 'erro' : 'info')
       void carregar(true)
     } catch {
       notify(`Não deu para concluir: o servidor não respondeu. ${produto.nome} segue como estava.`, 'erro')
@@ -225,7 +226,7 @@ export function Esgotar({ stores, notify }: Props) {
       <div className="shrink-0 border-b border-linha px-4 pb-3 pt-4">
         <div className="mx-auto max-w-[64rem]">
           <TopoDaTela titulo="Esgotar um produto">
-            Vale para o cardápio próprio e o WhatsApp. No iFood e na 99Food, esgote no aplicativo de cada um.
+            Vale para o cardápio próprio e o WhatsApp. Se a loja vende no iFood ou na 99Food, fecha lá também.
           </TopoDaTela>
           <div className="flex flex-wrap gap-2">
             {stores.length > 1 && (
