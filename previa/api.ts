@@ -54,7 +54,10 @@ export function instalarApiFalsa() {
     setStorePause: async body => {
       await espera(300)
       const pausar = body.acao === 'pausar'
-      if (body.alvo === 'loja') cenario.pausa.loja = { aberta: !pausar, overrideAtivo: !pausar, dentroDoHorario: true }
+      if (body.alvo === 'loja') {
+        cenario.pausa.loja = { aberta: !pausar, overrideAtivo: !pausar, dentroDoHorario: true, pausadaAte: null }
+        cenario.lojas = cenario.lojas.map(l => ({ ...l, cardapioLigado: !pausar, pausadaAte: null }))
+      }
       if (body.alvo === 'ifood') cenario.pausa.ifood = { ...cenario.pausa.ifood!, pausada: pausar, pausadaAte: pausar ? new Date(Date.now() + 30 * 60_000).toISOString() : null }
       if (body.alvo === '99food') cenario.pausa.food99 = { ...cenario.pausa.food99!, pausada: pausar }
       return { ok: true }
@@ -68,7 +71,7 @@ export function instalarApiFalsa() {
     onFalhaImpressao: f => { cenario.falhas.forEach(x => setTimeout(() => f(x), 50)); return () => {} },
     onNewOrder: nada,
     onOrdersUpdated: f => { ouvintes.add(f); return () => { ouvintes.delete(f) } },
-    getStores: async () => cenario.configurado ? cenario.lojas : [],
+    getStores: async () => cenario.configurado ? structuredClone(cenario.lojas) : [],
     addConnection: async () => ({}),
     pairDevice: async () => { await espera(400); return { erro: 'Código não encontrado. Confira os 8 caracteres ou gere outro no painel.' } },
     removeConnection: async () => ({ ok: true }),

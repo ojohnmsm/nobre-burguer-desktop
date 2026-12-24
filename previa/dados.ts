@@ -1,5 +1,5 @@
 import type {
-  CasoAtendente, CategoriaEsgotar, FalhaImpressao, IfoodDispute, SaudeApp, StorePauseState,
+  CasoAtendente, CategoriaEsgotar, FalhaImpressao, IfoodDispute, LojaLigada, SaudeApp, StorePauseState,
   WhatsappConnectionState, WhatsappMessage, WhatsappStatusConversation,
 } from '../src/electron-api'
 import type { CatalogoCategoria, CobrancaMarketplace, Order, OrderChannel, OrderItem, OrderStatus } from '../src/types'
@@ -181,12 +181,10 @@ const daLojaB = (lista: Order[]): Order[] => lista.map((o, i) => {
   return { ...o, connectionId: b ? LOJA_B : LOJA_A, storeLabel: b ? 'John Burguer' : 'Nobre Burguer', store_name: b ? 'John Burguer' : 'Nobre Burguer' }
 })
 
-export type Loja = { id: string; storeName: string | null; online: boolean; ifoodConectado: boolean; ifoodPollingParadoSegundos: number | null }
-
 export interface Cenario {
   configurado: boolean
   pedidos: Order[]
-  lojas: Loja[]
+  lojas: LojaLigada[]
   saude: SaudeApp
   falhas: FalhaImpressao[]
   whatsapp: { conversations: WhatsappStatusConversation[]; connectionStates: WhatsappConnectionState[] }
@@ -216,8 +214,10 @@ const caso = (): CasoAtendente => ({
   motivoTexto: 'O atendente não decide sozinho quando falta item.', resumo: 'O pedido 225 chegou sem a batata frita.', ultimaDoCliente: 'Meu lanche veio sem a batata, como faz?',
   criadoEm: min(6), esperandoMin: 6, pedido: { id: 'x', numero: '225', status: 'delivered', statusTexto: 'Entregue', totalCents: 7030, canal: 'Cardápio próprio' },
   respostas: [
-    { id: 'r1', rotulo: 'Mandar a batata agora', previa: 'Vamos mandar a batata agora mesmo, sem custo.', efeito: null },
-    { id: 'r2', rotulo: 'Dar R$ 16,90 de crédito', previa: 'Colocamos R$ 16,90 de crédito para o próximo pedido.', efeito: 'Credita R$ 16,90 na carteira do cliente' },
+    // Mesmos rótulos que o servidor calcula (lib/atendimento/cartao.ts no web).
+    { id: 'credito', rotulo: 'Mandar crédito de R$ 16,90', previa: 'Desculpa pelo item que faltou! Coloquei R$ 16,90 de crédito pra você usar no próximo pedido.', efeito: 'Entra como crédito para o próximo pedido.' },
+    { id: 'reenvio', rotulo: 'Vamos reenviar o item', previa: 'Desculpa pelo item que faltou! Vamos reenviar o que faltou. Se precisar combinar algo, a gente fala por aqui.', efeito: 'Lembre a cozinha de reenviar.' },
+    { id: 'ligar', rotulo: 'Vou ligar para o cliente', previa: 'Vou te ligar neste número em instantes pra resolver.', efeito: 'Ligue para (21) 98765-0001.' },
   ],
   connectionId: LOJA_A, storeLabel: '',
 })
@@ -240,12 +240,16 @@ export function montarCenario(nomes: string[]): Cenario {
   if (tem('so-preparo')) pedidos = doze().filter(o => o.status !== 'pending')
   if (duas) pedidos = daLojaB(pedidos)
   const semNet = tem('sem-internet')
+  // `servidor-antigo` não manda os campos do cardápio: a tela não pode acusar nada.
+  const pausadaAte = tem('cardapio-amanha') ? daqui(900) : tem('cardapio-pausado') ? daqui(34) : null
+  const ligado = !tem('cardapio-fechado') && !tem('pausada')
+  const cardapio = tem('servidor-antigo') ? { cardapioLigado: null, pausadaAte: null } : { cardapioLigado: ligado, pausadaAte }
   return {
     configurado: !tem('nao-configurado'),
     pedidos,
     lojas: [
-      { id: LOJA_A, storeName: 'Nobre Burguer', online: !semNet, ifoodConectado: true, ifoodPollingParadoSegundos: tem('ifood-parado') && !duas ? 47 * 60 : 20 },
-      ...(duas ? [{ id: LOJA_B, storeName: 'John Burguer', online: !semNet, ifoodConectado: true, ifoodPollingParadoSegundos: tem('ifood-parado') ? 41209 * 60 : 20 }] : []),
+      { id: LOJA_A, storeName: 'Nobre Burguer', online: !semNet, ifoodConectado: true, ifoodPollingParadoSegundos: tem('ifood-parado') && !duas ? 47 * 60 : 20, ...cardapio },
+      ...(duas ? [{ id: LOJA_B, storeName: 'John Burguer', online: !semNet, ifoodConectado: true, ifoodPollingParadoSegundos: tem('ifood-parado') ? 41209 * 60 : 20, cardapioLigado: true, pausadaAte: null }] : []),
     ],
     saude: {
       conexoes: [
@@ -259,15 +263,15 @@ export function montarCenario(nomes: string[]): Cenario {
     whatsapp: {
       conversations: tem('whatsapp') ? conversas().map(c => duas ? { ...c, storeLabel: 'Nobre Burguer' } : c) : [],
       connectionStates: [
-        { connectionId: LOJA_A, storeLabel: duas ? 'Nobre Burguer' : '', state: tem('whatsapp-caiu') ? 'close' : 'open' },
-        ...(duas ? [{ connectionId: LOJA_B, storeLabel: 'John Burguer', state: 'erro' }] : []),
+        { connectionId: LOJA_A, storeLabel: duas ? 'Nobre Burguer' : '', state: tem('whatsapp-caiu') ? 'close' : tem('whatsapp-conectando') ? 'connecting' : tem('whatsapp-erro') ? 'erro' : 'open' },
+        ...(duas ? [{ connectionId: LOJA_B, storeLabel: 'John Burguer', state: 'open' }] : []),
       ],
     },
     casos: tem('caso') ? [caso()] : [],
     disputas: tem('disputa') ? [disputa()] : [],
     pausa: {
       ok: true,
-      loja: { aberta: !tem('pausada'), overrideAtivo: !tem('pausada'), dentroDoHorario: true },
+      loja: { aberta: ligado && !pausadaAte, overrideAtivo: ligado && !pausadaAte, dentroDoHorario: true, pausadaAte },
       ifood: { conectada: true, pausada: tem('pausada'), pausadaAte: tem('pausada') ? daqui(22) : null, recebendo: true, motivo: null },
       food99: { conectada: true, pausada: false, subStatus: 1 },
     },
