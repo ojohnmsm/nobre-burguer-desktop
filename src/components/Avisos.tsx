@@ -15,8 +15,11 @@ import { Botao, Folha } from './pecas'
 
 interface Problema { chave: string; texto: string; acoes?: ReactNode }
 
-/** O WhatsApp de uma loja e há quanto tempo (ms) ele está nesse estado. */
-export type WhatsappDaLoja = WhatsappConnectionState & { desde: number }
+/**
+ * O WhatsApp de uma loja e desde quando (ms) ele está nesse estado. `emUso`: já
+ * vimos conversa dela, ou o número respondendo por ele mesmo.
+ */
+export type WhatsappDaLoja = WhatsappConnectionState & { desde: number; emUso: boolean }
 
 /** Reconectar leva segundos; passou disto, o cliente está falando sozinho. */
 const WHATSAPP_RECONECTANDO_MIN = 5
@@ -168,7 +171,10 @@ export function Avisos(props: Props) {
       })
     }
   }
-  const whatsappSemSaber = whatsapp.filter(w => w.state === 'erro' && haMin(w) >= WHATSAPP_SEM_RESPOSTA_MIN)
+  // Servidor antigo responde "erro" também para a loja que nunca ligou o WhatsApp;
+  // o novo tira essa loja da resposta (e é ele que manda `cardapioLigado`).
+  const temWhatsapp = (w: WhatsappDaLoja) => w.emUso || lojas.some(l => l.id === w.connectionId && l.cardapioLigado !== null)
+  const whatsappSemSaber = whatsapp.filter(w => w.state === 'erro' && haMin(w) >= WHATSAPP_SEM_RESPOSTA_MIN && temWhatsapp(w))
 
   const diferenca = saude?.diferencaRelogioMs ?? 0
   const relogioMin = Math.round(Math.abs(diferenca) / 60000)

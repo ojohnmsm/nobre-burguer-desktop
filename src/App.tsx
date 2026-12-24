@@ -588,7 +588,11 @@ function AppInterno() {
       // é normal, há cinco minutos é a loja sem responder ninguém.
       setConnectionStates(anteriores => (data.connectionStates ?? []).map(nova => {
         const antes = anteriores.find(a => a.connectionId === nova.connectionId)
-        return { ...nova, desde: antes?.state === nova.state ? antes.desde : agoraServidor() }
+        return {
+          ...nova,
+          desde: antes?.state === nova.state ? antes.desde : agoraServidor(),
+          emUso: antes?.emUso || nova.state !== 'erro' || (data.conversations ?? []).some(c => c.connectionId === nova.connectionId),
+        }
       }))
     } catch {
       // Silencioso: não deve travar o resto do app se o WhatsApp estiver fora do ar.
