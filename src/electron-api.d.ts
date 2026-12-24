@@ -114,6 +114,11 @@ export interface StorePauseState {
     pausadaAte?: string | null
     /** A pausa acaba com a loja fora do horário: quando ela abre de verdade, "amanhã às 11h". Ausente em servidor antigo. */
     abreDepoisDaPausa?: string | null
+    /**
+     * O servidor entende `minutos` para o cardápio. Sem isto a tela não oferece
+     * a pausa com hora: servidor que ignora `minutos` fecha até alguém reabrir.
+     */
+    aceitaPausaComHora?: boolean
   }
   ifood?: {
     conectada: boolean
@@ -331,7 +336,9 @@ declare global {
       getStorePauseState: (connectionId?: string) => Promise<StorePauseState>
       setStorePause: (
         body:
-          | { alvo: 'loja'; acao: 'pausar' | 'retomar' }
+          | { alvo: 'loja'; acao: 'retomar' }
+          /** Sem `minutos`, fecha até alguém reabrir. */
+          | { alvo: 'loja'; acao: 'pausar'; minutos?: 15 | 30 | 60 }
           | { alvo: 'ifood'; acao: 'pausar'; minutos: number }
           | { alvo: 'ifood'; acao: 'retomar' }
           | { alvo: '99food'; acao: 'pausar'; pauseTime: 1 | 2 | 3 | 4 }

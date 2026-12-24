@@ -55,8 +55,9 @@ export function instalarApiFalsa() {
       await espera(300)
       const pausar = body.acao === 'pausar'
       if (body.alvo === 'loja') {
-        cenario.pausa.loja = { aberta: !pausar, overrideAtivo: !pausar, dentroDoHorario: true, pausadaAte: null }
-        cenario.lojas = cenario.lojas.map(l => ({ ...l, cardapioLigado: !pausar, pausadaAte: null }))
+        const ate = 'minutos' in body && body.minutos ? new Date(Date.now() + body.minutos * 60_000).toISOString() : null
+        cenario.pausa.loja = { aberta: !pausar, overrideAtivo: !pausar, dentroDoHorario: true, pausadaAte: ate, aceitaPausaComHora: true }
+        cenario.lojas = cenario.lojas.map(l => ({ ...l, cardapioLigado: !pausar || ate !== null, pausadaAte: ate }))
       }
       if (body.alvo === 'ifood') cenario.pausa.ifood = { ...cenario.pausa.ifood!, pausada: pausar, pausadaAte: pausar ? new Date(Date.now() + 30 * 60_000).toISOString() : null }
       if (body.alvo === '99food') cenario.pausa.food99 = { ...cenario.pausa.food99!, pausada: pausar }
