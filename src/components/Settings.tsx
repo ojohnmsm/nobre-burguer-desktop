@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { version } from '../../package.json'
 import type { DesktopConfig, DesktopConfigInput, PrinterInfo } from '../electron-api'
 import { playMessageAlert, playOrderAlert } from '../notification-sound'
 import { useConfirmar } from './Confirmar'
@@ -429,6 +430,11 @@ export function Settings({ onSaved }: Props) {
           </div>
         </Secao>
       )}
+
+      <Secao titulo="Aplicativo">
+        {/* Vem do package.json na hora do build: é o número do instalador e o do Android. */}
+        <p>Versão {version}</p>
+      </Secao>
     </div>
   )
 }
