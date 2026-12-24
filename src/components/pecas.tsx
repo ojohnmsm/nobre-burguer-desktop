@@ -153,9 +153,12 @@ export function Escolha<T extends string>({ rotulo, valor, opcoes, onMudar, clas
 
 const ICONES: Record<string, string> = { web: iconeSite, whatsapp: iconeWhatsapp, ifood: iconeIfood, '99food': icone99Food }
 
-/** De onde veio o pedido: ícone do aplicativo e nome, uma vez. O balcão é só o nome. */
-export function CanalPedido({ canal }: { canal: string | null | undefined }) {
+/** De onde veio o pedido: ícone do aplicativo e nome, uma vez. O balcão não tem ícone e vai sempre por escrito. */
+export function CanalPedido({ canal, soIcone = false }: { canal: string | null | undefined; soIcone?: boolean }) {
   const icone = canal === 'balcao' ? null : ICONES[canal ?? 'web'] ?? ICONES.web
+  if (soIcone && icone) {
+    return <img src={icone} alt={nomeDoCanal(canal)} title={nomeDoCanal(canal)} width={26} height={26} className="h-[1.625rem] w-[1.625rem] shrink-0 object-contain" />
+  }
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-base">
       {icone && <img src={icone} alt="" width={22} height={22} className="h-[1.375rem] w-[1.375rem] shrink-0 object-contain" />}
@@ -239,7 +242,7 @@ export function Vazio({ titulo, children, acao }: { titulo: string; children?: R
   return (
     <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center">
       <p className="font-display text-titulo font-extrabold">{titulo}</p>
-      {children && <p className="mt-2 max-w-[34rem] text-base text-grafite [text-wrap:balance]">{children}</p>}
+      {children && <p className="mt-2 max-w-[42rem] text-[1.25rem] leading-snug text-grafite [text-wrap:balance]">{children}</p>}
       {acao && <div className="mt-5">{acao}</div>}
     </div>
   )

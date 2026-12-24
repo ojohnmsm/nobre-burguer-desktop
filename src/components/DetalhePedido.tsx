@@ -2,12 +2,12 @@ import { useRef, type ReactNode } from 'react'
 import { ehMarketplace, fmtMoney, PAYMENT_LABELS, type CobrancaMarketplace, type Order, type OrderStatus } from '../types'
 import { numeroCompleto, orderLabel } from '../orderLabel'
 import { proximaEtapa } from '../orderFlow'
-import { nomeDoCanal } from '../canais'
+import { marketplaceComArtigo } from '../canais'
 import { horaLocal, preparoInfo } from '../orderTiming'
 import { observacaoSemAgendamento, rotuloCurtoAgendado } from '../agendamento'
 import { codigoEntrega99Food, entregadorPorExtenso, ETAPA_EM_PALAVRAS, fraseDaCorrida, fraseDoDinheiro, montagemDoItem, precisaAceite, telefoneLegivel, type Companheiro } from '../pedido'
 import { quando, textoEspera } from '../quando'
-import { DinheiroDoPedido } from './CartaoPedido'
+import { DinheiroDoPedido, ESPERA_A_99FOOD, esperaA99Food } from './CartaoPedido'
 import { useConfirmar } from './Confirmar'
 import { Botao, CanalPedido, Folha } from './pecas'
 
@@ -89,7 +89,10 @@ export function DetalhePedido({ order, agora, outros, enviando, onFechar, onStat
   const entregador = terminal ? null : entregadorPorExtenso(order, agora)
   const corrida = terminal ? null : fraseDaCorrida(order.status === 'ready_to_pickup' || order.status === 'out_for_delivery', outros)
   const completo = numeroCompleto(order)
-  const nomeCanal = nomeDoCanal(order.channel)
+  // Pronto, com o outro da mesma mochila no fogo: mandar separado é exceção, e o botão diz isso.
+  const separado = corrida?.presa && proxima?.status === 'out_for_delivery'
+    ? `Mandar sem esperar o ${outros.filter(o => !o.pronto).map(o => o.numero).join(' e ')}`
+    : null
 
   function avancar(status: OrderStatus) {
     if (enviando || toqueEmCurso.current) return
@@ -120,8 +123,8 @@ export function DetalhePedido({ order, agora, outros, enviando, onFechar, onStat
       rodape={
         <>
           {(proxima || enviando) && (
-            <Botao variante="primario" grande className="w-full" andamento={enviando ? 'Enviando' : null} onClick={() => proxima && avancar(proxima.status)}>
-              {proxima?.label}
+            <Botao variante={separado ? 'secundario' : 'primario'} grande className="w-full" andamento={enviando ? 'Enviando' : null} onClick={() => proxima && avancar(proxima.status)}>
+              {separado ?? proxima?.label}
             </Botao>
           )}
           <Botao className="flex-1" onClick={() => onPrint(order)}>Imprimir comanda</Botao>
@@ -138,8 +141,9 @@ export function DetalhePedido({ order, agora, outros, enviando, onFechar, onStat
         <p>Chegou {quando(order.created_at, agora)}</p>
         {order.scheduled_for && <p className="font-bold">Agendado para {rotuloCurtoAgendado(order.scheduled_for, agora)}</p>}
         <LinhaPreparo order={order} agora={agora} />
-        {doMarketplace && order.status === 'out_for_delivery' && <p>O {nomeCanal} conclui quando o entregador finalizar.</p>}
-        {doMarketplace && order.status === 'ready_to_pickup' && !proxima && <p>O {nomeCanal} avisa quando o entregador sair.</p>}
+        {doMarketplace && order.status === 'out_for_delivery' && <p>{marketplaceComArtigo(order.channel).O} conclui quando o entregador finalizar.</p>}
+        {order.channel === 'ifood' && order.status === 'ready_to_pickup' && !proxima && <p>O iFood conclui o pedido sozinho.</p>}
+        {esperaA99Food(order, agora) && !corrida?.presa && <p className="font-semibold">{ESPERA_A_99FOOD}</p>}
       </div>
 
       <Bloco titulo="Montar">
@@ -152,7 +156,7 @@ export function DetalhePedido({ order, agora, outros, enviando, onFechar, onStat
               <span className="min-w-0 flex-1">
                 <span className="text-[1.125rem] font-semibold">{item.product_name}{item.variation_name ? `, ${item.variation_name}` : ''}</span>
                 {montagemDoItem(item) && <span className="block">{montagemDoItem(item)}</span>}
-                {item.notes && <span className="block font-bold underline decoration-placa decoration-[3px] underline-offset-4">{item.notes}</span>}
+                {item.notes?.trim() && <span className="mt-1 block rounded bg-placa px-2 py-1 font-bold leading-snug">{item.notes.trim()}</span>}
               </span>
               <span className="shrink-0">{fmtMoney(item.subtotal_cents)}</span>
             </li>

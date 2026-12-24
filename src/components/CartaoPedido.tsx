@@ -1,9 +1,10 @@
 import { memo } from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { Order, OrderStatus } from '../types'
 import { orderLabel } from '../orderLabel'
 import { proximaEtapa } from '../orderFlow'
 import { observacaoSemAgendamento } from '../agendamento'
-import { avisoDoEntregador, fraseDoDinheiro, montagemDoItem, prazoDoIfood, precisaAceite, quantosItens, tempoDoPedido, type CorDaEspera, type TempoDoPedido } from '../pedido'
+import { avisoDoEntregador, faltaNoIfood, fraseDoDinheiro, montagemDoItem, PRAZO_IFOOD_MIN, precisaAceite, quantosItens, tempoDoPedido, type CorDaEspera, type TempoDoPedido } from '../pedido'
 import { Botao, CanalPedido } from './pecas'
 
 /** Itens escritos no cartão antes de "mais 3 itens". */
@@ -24,6 +25,10 @@ export interface PropsDoCartao {
   /** Frase do outro pedido que sai com o mesmo entregador, pronta (texto, para o memo comparar). */
   corrida: string | null
   corridaEspera: boolean
+  /** Pronto, mas só sai com outro que ainda está no fogo: sem o botão de despachar. */
+  corridaPresa: boolean
+  /** Está na coluna Em preparo. Vem de quem desenha: o cartão recém-confirmado ainda não saiu de Confirmar. */
+  emPreparo?: boolean
 }
 
 const CORES: Record<CorDaEspera, string> = {
@@ -76,6 +81,11 @@ function Recado({ texto, espera }: { texto: string; espera: boolean }) {
   return <span className={`mt-1 block w-fit leading-snug ${espera ? 'rounded bg-placa px-2 py-0.5 font-bold' : ''}`}>{texto}</span>
 }
 
+/** O cartão abre: imprimir, cancelar, endereço e telefone moram lá. */
+function VerPedido() {
+  return <span className="ml-auto inline-flex shrink-0 items-center whitespace-nowrap font-semibold text-verde">Ver pedido<ChevronRight size={20} strokeWidth={2.5} aria-hidden className="-mr-1" /></span>
+}
+
 const ANDAMENTO: Partial<Record<OrderStatus, string>> = {
   preparing: 'Confirmando',
   ready_to_pickup: 'Marcando como pronto',
@@ -84,11 +94,13 @@ const ANDAMENTO: Partial<Record<OrderStatus, string>> = {
 }
 
 /** O botão da etapa. Depois do toque, o lugar dele conta o que houve, com a mesma altura. */
-function Acao({ order, agora, onAvancar, enviando, feito }: PropsDoCartao) {
+function Acao({ order, agora, onAvancar, enviando, feito, corridaPresa }: PropsDoCartao) {
   const proxima = proximaEtapa(order, agora)
   if (feito && !enviando) {
     return <p role="status" className="mx-3 mb-3 flex min-h-toque items-center font-semibold leading-tight">{feito}</p>
   }
+  if (corridaPresa && !enviando) return null
+  if (esperaA99Food(order, agora) && !enviando) return <p className="mx-3 mb-3 font-semibold leading-snug">{ESPERA_A_99FOOD}</p>
   if (!proxima && !enviando) return null
   return (
     <div className="px-3 pb-3">
@@ -105,6 +117,13 @@ function Acao({ order, agora, onAvancar, enviando, feito }: PropsDoCartao) {
   )
 }
 
+export const ESPERA_A_99FOOD = 'Entregue a sacola ao entregador. A 99Food avisa quando sair.'
+
+/** Pronto e sem botão: quem despacha é o entregador da 99Food, e o aviso vem dela. */
+export function esperaA99Food(order: Order, agora: number): boolean {
+  return order.channel === '99food' && order.status === 'ready_to_pickup' && proximaEtapa(order, agora) === null
+}
+
 /** Já tocado, o relógio perde a cor: ninguém mais precisa correr. */
 function tempoNoCartao({ order, agora, feito }: PropsDoCartao): TempoDoPedido {
   const tempo = tempoDoPedido(order, agora)
@@ -114,12 +133,20 @@ function tempoNoCartao({ order, agora, feito }: PropsDoCartao): TempoDoPedido {
 const MOLDURA = 'flex flex-col rounded border border-campo bg-white text-base'
 const CORPO = 'foco-dentro flex flex-1 flex-col items-stretch rounded p-3 pb-2.5 text-left transition-colors hover:bg-azulejo'
 
-/** A comanda inteira, para o pedido que ainda vai ser lido e montado. Tocar abre o resto. */
+/** O que o cliente escreveu, na placa: "sem cebola" perdido no meio dos adicionais vira prato refeito. */
+const PEDIDO_DO_CLIENTE = 'block rounded bg-placa px-2 py-1 font-bold leading-snug'
+
+/**
+ * A comanda inteira, para o pedido que ainda vai ser lido e montado. Tocar abre
+ * o resto. Em preparo ela é lida da chapa, a dois metros: a letra cresce e sai
+ * o que não se monta (dinheiro e nome do canal voltam em Pronto).
+ */
 export const CartaoPedido = memo(function CartaoPedido(props: PropsDoCartao) {
-  const { order, agora, onAbrir, feito, corrida, corridaEspera } = props
+  const { order, agora, onAbrir, feito, corrida, corridaEspera, emPreparo: preparo = false } = props
   const numero = orderLabel(order)
   const entregador = avisoDoEntregador(order, agora)
-  const prazo = feito ? null : prazoDoIfood(order, agora)
+  const passouDoPrazo = !feito && (faltaNoIfood(order, agora) ?? 1) <= 0
+  const [doItem, daMontagem] = preparo ? ['text-[1.5rem] leading-[1.2]', 'text-[1.25rem] leading-snug'] : ['text-[1.125rem]', '']
   const observacao = observacaoSemAgendamento(order.notes, order.scheduled_for)
   // "mais 1 item" ocuparia a linha do próprio item.
   const cabem = order.order_items.length > MAX_ITENS + 1 ? MAX_ITENS : MAX_ITENS + 1
@@ -133,40 +160,40 @@ export const CartaoPedido = memo(function CartaoPedido(props: PropsDoCartao) {
           <Relogio tempo={tempoNoCartao(props)} />
         </span>
         <span className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3">
-          <span className="min-w-0 break-words font-semibold">{order.customer_name}</span>
-          <CanalPedido canal={order.channel} />
+          <span className="min-w-0 flex-1 break-words font-semibold">{order.customer_name}</span>
+          <CanalPedido canal={order.channel} soIcone={preparo} />
         </span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-x-3">
-          <Modalidade order={order} />
-          {order.storeLabel && <span className="font-semibold">{order.storeLabel}</span>}
+        <span className="mt-0.5 flex items-center gap-x-3">
+          <span className="min-w-0 truncate"><Modalidade order={order} /></span>
+          <VerPedido />
         </span>
+        {order.storeLabel && <span className="block font-semibold">{order.storeLabel}</span>}
 
         <span className="mt-2 block border-t border-linha pt-2">
           {order.order_items.slice(0, cabem).map(item => {
             const montagem = montagemDoItem(item)
             const pedido = item.notes?.trim()
             return (
-              <span key={item.id} className="mb-1 flex gap-2 leading-snug">
-                <strong className="shrink-0 text-[1.125rem]">{item.quantity}×</strong>
-                <span className="min-w-0">
-                  <span className="text-[1.125rem] font-semibold">{item.product_name}{item.variation_name ? `, ${item.variation_name}` : ''}</span>
-                  {montagem && <span> {montagem}</span>}
-                  {/* "Sem cebola" perdido no meio dos adicionais vira prato refeito. */}
-                  {pedido && <span className="block font-bold underline decoration-placa decoration-[3px] underline-offset-4">{pedido}</span>}
+              <span key={item.id} className={`flex gap-2 leading-snug ${preparo ? 'mb-2' : 'mb-1'}`}>
+                <strong className={`shrink-0 ${doItem}`}>{item.quantity}×</strong>
+                <span className="min-w-0 flex-1">
+                  <span className={`font-semibold ${doItem} ${preparo ? 'block' : ''}`}>{item.product_name}{item.variation_name ? `, ${item.variation_name}` : ''}</span>
+                  {montagem && <span className={`${daMontagem} ${preparo ? 'block' : ''}`}> {montagem}</span>}
+                  {pedido && <span className={`mt-1 ${PEDIDO_DO_CLIENTE} ${daMontagem}`}>{pedido}</span>}
                 </span>
               </span>
             )
           })}
-          {escondidos > 0 && <span className="block font-semibold">mais {escondidos} itens</span>}
+          {escondidos > 0 && <span className={`block font-semibold ${daMontagem}`}>mais {escondidos} itens</span>}
         </span>
         {/* Inteira, nunca com reticências: a alergia costuma vir no fim da frase. */}
-        {observacao && <span className="mt-1 block leading-snug"><strong>Cliente pediu:</strong> {observacao}</span>}
+        {observacao && <span className={`mt-1 ${PEDIDO_DO_CLIENTE} ${daMontagem}`}>Cliente pediu: {observacao}</span>}
 
         <span className="mt-auto block pt-1">
-          <DinheiroDoPedido order={order} />
+          {!preparo && <DinheiroDoPedido order={order} />}
           {entregador && <Recado {...entregador} />}
           {corrida && <Recado texto={corrida} espera={corridaEspera} />}
-          {prazo && <span className="mt-1 block font-bold text-perigo">{prazo}</span>}
+          {passouDoPrazo && <span className="mt-1 block font-bold text-perigo">Passou dos {PRAZO_IFOOD_MIN} min. Confira no iFood.</span>}
         </span>
       </button>
       <Acao {...props} />
@@ -186,7 +213,10 @@ export const CartaoCurto = memo(function CartaoCurto(props: PropsDoCartao) {
         <span className="flex items-center justify-between gap-3">
           <span className="font-display text-titulo font-extrabold leading-none">{numero}</span>
           {/* "há 6 min": o título da coluna já diz se está pronto ou na rua. */}
-          <Relogio emLinha tempo={{ ...tempo, legenda: tempo.legenda.endsWith('há') ? 'há' : tempo.legenda }} />
+          <span className="flex items-center gap-1">
+            <Relogio emLinha tempo={{ ...tempo, legenda: tempo.legenda.endsWith('há') ? 'há' : tempo.legenda }} />
+            <ChevronRight size={24} strokeWidth={2.5} aria-hidden className="-mr-1.5 text-verde" />
+          </span>
         </span>
         <span className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
           <span className="min-w-0 break-words font-semibold">{order.customer_name}</span>

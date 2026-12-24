@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
+import type { LojaLigada } from '../electron-api'
 import type { Order, OrderStatus } from '../types'
 import { fmtMoney } from '../types'
+import { cardapioParado, comoEsta } from '../cardapio'
 import { orderLabel } from '../orderLabel'
 import { rankStatus } from '../orderFlow'
 import { rotuloCurtoAgendado } from '../agendamento'
@@ -10,6 +12,7 @@ import { aguardandoHorario, ANTECEDENCIA_DA_FILA_MIN, compararFilaCozinha, entre
 import { compararEspera, ETAPA_EM_PALAVRAS, fraseDaCorrida, quantosItens, totalDoCliente, type Companheiro } from '../pedido'
 import { CartaoCurto, CartaoPedido } from './CartaoPedido'
 import { Botao, CanalPedido, Vazio } from './pecas'
+import { ColunaRolavel } from './ColunaRolavel'
 import { useFilaParada, type Coluna } from './useFilaParada'
 
 /**
@@ -64,6 +67,19 @@ function juntarCorridas(lista: Order[], corridas: Map<string, { chave: string }>
   })
 }
 
+/** De 1680 px em diante (`3xl`) Pronto e Saiu ficam lado a lado, e nada precisa grudar no pé. */
+const TELA_LARGA = '(min-width: 1680px)'
+function useTelaLarga(): boolean {
+  return useSyncExternalStore(
+    aoMudar => {
+      const consulta = window.matchMedia(TELA_LARGA)
+      consulta.addEventListener('change', aoMudar)
+      return () => consulta.removeEventListener('change', aoMudar)
+    },
+    () => window.matchMedia(TELA_LARGA).matches,
+  )
+}
+
 function Titulo({ children, quantos }: { children: ReactNode; quantos?: number }) {
   return (
     <h2 className="mb-3 flex shrink-0 items-baseline justify-between gap-3 border-b-2 border-grafite pb-1.5 text-secao font-bold">
@@ -77,9 +93,12 @@ function Nada({ children }: { children: ReactNode }) {
 }
 
 /** Rola por dentro só quando o quadro está deitado; em pé, a página inteira rola. */
-const ROLAVEL = 'lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:-mr-2.5 lg:pr-2.5 lg:pb-4'
+const ROLAVEL = 'lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:-mr-2.5 lg:pr-2.5'
 
-export function Quadro({ orders, agora, atualizadoAs, carregando, falhou, onTentarDeNovo, onAbrir, onStatus, enviandoIds }: {
+/** Folga no fim do que rola: o último cartão passa por cima do rodapé "Mais 3 abaixo". */
+const FIM = 'lg:pb-4'
+
+export function Quadro({ orders, agora, atualizadoAs, carregando, falhou, onTentarDeNovo, onAbrir, onStatus, enviandoIds, lojas, onReabrirCardapio, reabrindoId }: {
   orders: Order[]
   agora: number
   /** Hora da última carga que deu certo: é o que diz que a fila vazia é verdade. */
@@ -91,10 +110,16 @@ export function Quadro({ orders, agora, atualizadoAs, carregando, falhou, onTent
   onAbrir: (id: string) => void
   onStatus: (id: string, status: OrderStatus) => void
   enviandoIds: Set<string>
+  lojas: LojaLigada[]
+  /** Só o cardápio próprio, com pergunta antes. */
+  onReabrirCardapio: (loja: LojaLigada) => void
+  /** Loja cujo cardápio está sendo reaberto agora. */
+  reabrindoId: string | null
 }) {
   const colunaDe = useCallback((order: Order) => colunaDaEtapa(order, agora), [agora])
   const fila = useFilaParada({ orders, colunaDe, enviandoIds, onStatus })
   const corridas = companheirosDeCorrida(orders, agora)
+  const larga = useTelaLarga()
 
   const de = (coluna: Coluna) => orders.filter(o => fila.onde(o) === coluna)
   const naFila = (a: Order, b: Order) => compararFilaCozinha(a, b, agora)
@@ -116,7 +141,7 @@ export function Quadro({ orders, agora, atualizadoAs, carregando, falhou, onTent
     )
   }
 
-  const cartao = (Cartao: typeof CartaoPedido, order: Order) => {
+  const cartao = (Cartao: typeof CartaoPedido, order: Order, emPreparo = false) => {
     const corrida = corridas.get(order.id)
     const frase = corrida ? fraseDaCorrida(rankStatus(order.status) >= 2, corrida.outros) : null
     return (
@@ -130,21 +155,29 @@ export function Quadro({ orders, agora, atualizadoAs, carregando, falhou, onTent
         feito={fila.feitoDe(order.id)}
         corrida={frase?.texto ?? null}
         corridaEspera={frase?.espera ?? false}
+        corridaPresa={frase?.presa ?? false}
+        emPreparo={emPreparo}
       />
     )
   }
 
   const emAndamento = confirmar.length + preparo.length + pronto.length + rua.length + agendados.length
   if (emAndamento === 0) {
+    const paradas = lojas.flatMap(loja => {
+      const parado = cardapioParado(loja, agora)
+      return parado ? [{ loja, parado }] : []
+    })
     return (
       <div className="flex h-full flex-col overflow-y-auto">
         <div className="min-h-[20rem] flex-1">
-          <Vazio titulo="Nenhum pedido agora">Quando chegar um, o som toca e ele aparece aqui sozinho.{atualizadoAs ? ` Última conferida às ${atualizadoAs}.` : ''}</Vazio>
+          {paradas.length > 0 ? <CardapioParado paradas={paradas} varias={lojas.length > 1} agora={agora} onReabrir={onReabrirCardapio} reabrindoId={reabrindoId} /> : <Vazio titulo="Nenhum pedido agora">Quando chegar um, o som toca e ele aparece aqui sozinho.{atualizadoAs ? ` Última conferida às ${atualizadoAs}.` : ''}</Vazio>}
         </div>
         {concluidos.length > 0 && <div className="mx-auto w-full max-w-[60rem] px-4 pb-4"><Concluidos lista={concluidos} onAbrir={onAbrir} /></div>}
       </div>
     )
   }
+
+  const peFixoPx = larga ? 0 : 56
 
   // Quem ainda espera de verdade; o que acabou de ser confirmado só não saiu do lugar.
   const esperando = confirmar.filter(o => colunaDe(o) === 'confirmar')
@@ -153,49 +186,89 @@ export function Quadro({ orders, agora, atualizadoAs, carregando, falhou, onTent
     <div className="flex h-full flex-col gap-6 overflow-y-auto px-4 pt-4 lg:grid lg:grid-cols-[1fr_2fr_1fr] lg:gap-5 lg:overflow-hidden 3xl:grid-cols-[1fr_2fr_2fr]">
       <section aria-label="Esperando você confirmar" className="flex min-w-0 flex-col lg:min-h-0">
         {esperando.length > 0 ? (
-          <div className="mb-3 shrink-0 rounded bg-placa px-3 pb-2.5 pt-2">
-            <h2 className="font-display text-[2.125rem] font-extrabold leading-[2.125rem]">
-              {esperando.length === 1 ? '1 pedido esperando você confirmar' : `${esperando.length} pedidos esperando você confirmar`}
-            </h2>
-          </div>
+          <h2 className="mb-3 shrink-0 whitespace-nowrap rounded bg-placa px-3 pb-1.5 pt-1 font-display text-titulo font-extrabold">{esperando.length} para confirmar</h2>
         ) : <Titulo>Nada para confirmar</Titulo>}
-        <div className={ROLAVEL}>
-          {confirmar.length === 0 && <Nada>Pedido novo toca o som e aparece aqui.</Nada>}
-          <div className="grid grid-cols-1 items-start gap-3 min-[620px]:grid-cols-2 lg:grid-cols-1">
-            {confirmar.map(o => cartao(CartaoPedido, o))}
+        <ColunaRolavel className={ROLAVEL} depois={n => `${n} ${n === 1 ? 'agendado' : 'agendados'}`}>
+          <div className={FIM}>
+            {confirmar.length === 0 && <Nada>Pedido novo toca o som e aparece aqui.</Nada>}
+            <div className="grid grid-cols-1 items-start gap-3 min-[620px]:grid-cols-2 lg:grid-cols-1">
+              {confirmar.map(o => cartao(CartaoPedido, o))}
+            </div>
+            {agendados.length > 0 && <Agendados lista={agendados} agora={agora} onAbrir={onAbrir} comTopo={confirmar.length > 0} />}
           </div>
-          {agendados.length > 0 && <Agendados lista={agendados} agora={agora} onAbrir={onAbrir} comTopo={confirmar.length > 0} />}
-        </div>
+        </ColunaRolavel>
       </section>
 
       <section aria-label="Em preparo" className="flex min-w-0 flex-col lg:min-h-0">
         <Titulo quantos={preparo.length}>Em preparo</Titulo>
-        <div className={ROLAVEL}>
-          {preparo.length === 0 && <Nada>Nada no fogo. Ao confirmar, o pedido vem para cá.</Nada>}
-          <div className="grid grid-cols-1 items-start gap-3 min-[620px]:grid-cols-2">
-            {preparo.map(o => cartao(CartaoPedido, o))}
+        <ColunaRolavel className={ROLAVEL}>
+          <div className={FIM}>
+            {preparo.length === 0 && <Nada>Nada no fogo. Ao confirmar, o pedido vem para cá.</Nada>}
+            <div className="grid grid-cols-1 items-start gap-3 min-[620px]:grid-cols-2">
+              {preparo.map(o => cartao(CartaoPedido, o, true))}
+            </div>
           </div>
-        </div>
+        </ColunaRolavel>
       </section>
 
-      <div className={`grid min-w-0 content-start gap-x-4 gap-y-6 min-[620px]:grid-cols-2 lg:grid-cols-1 3xl:grid-cols-2 ${ROLAVEL}`}>
+      {/* Numa coluna só, o título "Saiu para entrega" gruda no pé enquanto o lugar
+          dele está fora da tela; por isso ele e os cartões são filhos diretos do que rola. */}
+      <ColunaRolavel className={ROLAVEL} contar="[aria-label=Pronto] article" peFixoPx={peFixoPx}>
+      <div className={`grid content-start gap-x-4 gap-y-6 min-[620px]:grid-cols-2 lg:flex lg:flex-col lg:gap-0 3xl:grid 3xl:grid-cols-2 3xl:gap-x-4 3xl:gap-y-6 ${FIM}`}>
         <section aria-label="Pronto" className="min-w-0">
           <Titulo quantos={pronto.length}>Pronto</Titulo>
           {pronto.length === 0 && <Nada>Nada esperando no balcão.</Nada>}
           <div className="grid gap-3">{pronto.map(o => cartao(CartaoCurto, o))}</div>
         </section>
-        <section aria-label="Saiu para entrega" className="min-w-0">
-          <Titulo quantos={rua.length}>Saiu para entrega</Titulo>
+        <section aria-label="Saiu para entrega" className="min-w-0 lg:contents 3xl:block">
+          <div className="lg:sticky lg:bottom-0 lg:z-10 lg:bg-white lg:pt-3 3xl:static 3xl:pt-0">
+            <Titulo quantos={rua.length}>Saiu para entrega</Titulo>
+          </div>
           {rua.length === 0 && <Nada>Ninguém na rua agora.</Nada>}
           <div className="grid gap-3">{rua.map(o => cartao(CartaoCurto, o))}</div>
         </section>
         {concluidos.length > 0 && (
-          <div className="min-w-0 min-[620px]:col-span-2 lg:col-span-1 3xl:col-span-2">
+          <div className="min-w-0 min-[620px]:col-span-2 lg:mt-6 3xl:col-span-2 3xl:mt-0">
             <Concluidos lista={concluidos} onAbrir={onAbrir} />
           </div>
         )}
       </div>
+      </ColunaRolavel>
     </div>
+  )
+}
+
+/** Fila vazia com o cardápio parado não é noite fraca: é a loja sem vender. Diz isso e dá o botão. */
+function CardapioParado({ paradas, varias, agora, onReabrir, reabrindoId }: {
+  paradas: { loja: LojaLigada; parado: { ate: string | null } }[]
+  varias: boolean
+  agora: number
+  onReabrir: (loja: LojaLigada) => void
+  reabrindoId: string | null
+}) {
+  const [primeira] = paradas
+  const da = (loja: LojaLigada) => (varias && loja.storeName ? ` da ${loja.storeName}` : '')
+  return (
+    <Vazio
+      titulo={paradas.length > 1 ? 'O cardápio próprio está parado nas suas lojas' : `O cardápio próprio${da(primeira.loja)} está ${comoEsta(primeira.parado, agora)}`}
+      acao={
+        <div className="flex flex-wrap justify-center gap-3">
+          {paradas.map(({ loja }) => (
+            <Botao
+              key={loja.id}
+              variante="primario"
+              grande
+              andamento={reabrindoId === loja.id ? 'Reabrindo' : null}
+              onClick={() => onReabrir(loja)}
+            >
+              Reabrir cardápio{da(loja)}
+            </Botao>
+          ))}
+        </div>
+      }
+    >
+      Pedidos do site e do WhatsApp não entram{paradas.length === 1 && primeira.parado.ate ? ' até lá, e ele volta sozinho' : ''}. O iFood e a 99Food são à parte.
+    </Vazio>
   )
 }
 
@@ -208,7 +281,7 @@ function Agendados({ lista, agora, onAbrir, comTopo }: { lista: Order[]; agora: 
       </h2>
       <ul>
         {lista.map(o => (
-          <li key={o.id} className="border-b border-linha">
+          <li key={o.id} data-depois className="border-b border-linha">
             <button type="button" onClick={() => onAbrir(o.id)} aria-haspopup="dialog" className="foco-dentro block min-h-14 w-full py-2 text-left hover:bg-azulejo">
               <span className="block font-display text-numero font-extrabold">{rotuloCurtoAgendado(o.scheduled_for!, agora)}</span>
               <span className="mt-0.5 block font-semibold">{orderLabel(o)} {o.customer_name}</span>

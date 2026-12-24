@@ -50,6 +50,13 @@ export function canal(channel: string | null | undefined): InfoCanal {
   return ehCanal(channel) ? CANAIS[channel] : CANAIS.web
 }
 
+/** "o iFood", "a 99Food": o artigo que cada marketplace pede. */
+export function marketplaceComArtigo(channel: string | null | undefined): { o: string; do: string; no: string; O: string } {
+  if (channel === '99food') return { o: 'a 99Food', do: 'da 99Food', no: 'na 99Food', O: 'A 99Food' }
+  const nome = channel === 'ifood' ? 'iFood' : 'marketplace'
+  return { o: `o ${nome}`, do: `do ${nome}`, no: `no ${nome}`, O: `O ${nome}` }
+}
+
 export function nomeDoCanal(channel: string | null | undefined): string {
   return canal(channel).nome
 }

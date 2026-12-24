@@ -61,17 +61,15 @@ export function ifoodUrgente(order: ParaOPrazo, agora: number): boolean {
   return falta !== null && falta > 0 && falta <= IFOOD_URGENTE_MIN
 }
 
-/** O prazo do iFood no cartão, quando já aperta. */
-export function prazoDoIfood(order: ParaOPrazo, agora: number): string | null {
+/** Minutos do prazo do iFood que o relógio do cartão mostra. Nulo enquanto sobra tempo e depois que passou. */
+export function prazoNoRelogio(order: ParaOPrazo, agora: number): number | null {
   const falta = faltaNoIfood(order, agora)
-  if (falta === null) return null
-  if (falta <= 0) return `Passou dos ${PRAZO_IFOOD_MIN} min. Confira no iFood.`
-  return PRAZO_IFOOD_MIN - falta < limitesDaEspera('ifood').amarelo ? null : `O iFood cancela em ${falta} min`
+  return falta !== null && falta > 0 && PRAZO_IFOOD_MIN - falta >= limitesDaEspera('ifood').amarelo ? falta : null
 }
 
-/** Quem espera a loja confirmar: primeiro o iFood perto do prazo, depois o mais velho. */
+/** Quem espera a loja confirmar: primeiro o iFood com o prazo correndo no cartão, depois o mais velho. */
 export function compararEspera(a: ParaOPrazo, b: ParaOPrazo, agora: number): number {
-  const [urgeA, urgeB] = [ifoodUrgente(a, agora), ifoodUrgente(b, agora)]
+  const [urgeA, urgeB] = [prazoNoRelogio(a, agora) !== null, prazoNoRelogio(b, agora) !== null]
   if (urgeA !== urgeB) return urgeA ? -1 : 1
   return inicioDaContagem(a) - inicioDaContagem(b)
 }
@@ -90,6 +88,7 @@ export interface TempoDoPedido {
  * Responde uma pergunta por etapa:
  *
  *   esperando confirmar   há quanto tempo o cliente espera   "7 min esperando"
+ *     no iFood            quanto falta para ele cancelar     "5 min para confirmar"
  *   em preparo            quanto falta                       "12 min para sair"
  *   pronto, na rua        há quanto tempo está assim         "pronto há 6 min"
  *   concluído             quanto levou                       "42 min no total"
@@ -114,6 +113,8 @@ export function tempoDoPedido(order: Order, agora: number): TempoDoPedido {
 
   const espera = minutosEsperando(order, agora)
   if (precisaAceite(order, agora)) {
+    const prazo = prazoNoRelogio(order, agora)
+    if (prazo !== null) return { numero: textoEspera(prazo), legenda: 'para confirmar', legendaAntes: false, cor: corDaEspera(order, agora) }
     return { numero: textoEspera(espera), legenda: espera < 1 ? 'chegou' : 'esperando', legendaAntes: espera < 1, cor: corDaEspera(order, agora) }
   }
 
@@ -246,14 +247,16 @@ export function entregadorPorExtenso(order: Order, agora: number): string | null
   return e.chegaAs && e.estagio !== 'na_loja' ? `${quem}, previsto para ${horaLocal(e.chegaAs)}` : quem
 }
 
+export interface AvisoDaCorrida extends AvisoDoEntregador { /** Pronto, mas o outro ainda está no fogo: não sai sozinho. */ presa: boolean }
+
 /** Dois pedidos na mesma mochila: quem segura quem. */
-export function fraseDaCorrida(pronto: boolean, outros: Companheiro[]): AvisoDoEntregador | null {
+export function fraseDaCorrida(pronto: boolean, outros: Companheiro[]): AvisoDaCorrida | null {
   if (outros.length === 0) return null
   const lista = (l: Companheiro[]) => l.map(o => o.numero).join(' e ')
   const faltam = outros.filter(o => !o.pronto)
-  if (pronto && faltam.length > 0) return { texto: `Só sai junto com o ${lista(faltam)}, ainda no fogo`, espera: false }
-  if (!pronto && faltam.length === 0) return { texto: `O ${lista(outros)} está pronto e espera este para sair`, espera: true }
-  return { texto: `Sai junto com o ${lista(outros)}, mesmo entregador`, espera: false }
+  if (pronto && faltam.length > 0) return { texto: `Só sai junto com o ${lista(faltam)}, ainda no fogo`, espera: false, presa: true }
+  if (!pronto && faltam.length === 0) return { texto: `O ${lista(outros)} está pronto e espera este para sair`, espera: true, presa: false }
+  return { texto: `Sai junto com o ${lista(outros)}, mesmo entregador`, espera: false, presa: false }
 }
 
 /** O pedido em palavras, numa linha: usado em lista e no detalhe. */
