@@ -238,10 +238,12 @@ export function montarCenario(nomes: string[]): Cenario {
   if (tem('atrasados')) pedidos = atrasados()
   if (tem('entregador')) pedidos = doze().filter(o => o.channel === 'ifood' || o.channel === '99food')
   if (tem('so-preparo')) pedidos = doze().filter(o => o.status !== 'pending')
+  // A 99Food pronta com o entregador ainda no caminho.
+  if (tem('99-a-caminho')) pedidos = pedidos.map(o => o.channel === '99food' && o.status === 'ready_to_pickup' ? { ...o, external_payload: entregador99(120, 'LUIS FERNANDO', 7, '2198') } : o)
   if (duas) pedidos = daLojaB(pedidos)
   const semNet = tem('sem-internet')
   // `servidor-antigo` não manda os campos do cardápio: a tela não pode acusar nada.
-  const pausadaAte = tem('cardapio-amanha') ? daqui(900) : tem('cardapio-pausado') ? daqui(34) : null
+  const pausadaAte = tem('cardapio-amanha') ? daqui(900) : tem('cardapio-pausado') || tem('pausa-acaba-fora') ? daqui(34) : null
   const ligado = !tem('cardapio-fechado') && !tem('pausada')
   const cardapio = tem('servidor-antigo') ? { cardapioLigado: null, pausadaAte: null } : { cardapioLigado: ligado, pausadaAte }
   return {
@@ -271,7 +273,7 @@ export function montarCenario(nomes: string[]): Cenario {
     disputas: tem('disputa') ? [disputa()] : [],
     pausa: {
       ok: true,
-      loja: { aberta: ligado && !pausadaAte, overrideAtivo: ligado && !pausadaAte, dentroDoHorario: true, pausadaAte },
+      loja: { aberta: ligado && !pausadaAte, overrideAtivo: ligado && !pausadaAte, dentroDoHorario: true, pausadaAte, abreDepoisDaPausa: tem('pausa-acaba-fora') ? 'amanhã às 11h' : null },
       ifood: { conectada: true, pausada: tem('pausada'), pausadaAte: tem('pausada') ? daqui(22) : null, recebendo: true, motivo: null },
       food99: { conectada: true, pausada: false, subStatus: 1 },
     },
