@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Order } from '../types'
 import { Campo, Selecao } from './pecas'
 
@@ -24,11 +24,17 @@ function nomeLegivel(nome: string | null): string {
  * Dentro do pedido aberto: o aviso, quando o histórico tem o que contar, e a
  * linha para marcar o que aconteceu. Não toca som e não trava botão nenhum.
  */
-export function EntregadorDoPedido({ order }: { order: Order }) {
+export function EntregadorDoPedido({ order, irAoAviso }: { order: Order; irAoAviso: boolean }) {
   // A lista chega de novo a cada 10 s; até lá vale o que acabou de ser marcado.
   const [marcados, setMarcados] = useState<Record<string, string | null>>({})
   const [enviando, setEnviando] = useState<string | null>(null)
   const [erro, setErro] = useState<{ id: string; texto: string } | null>(null)
+  const aviso = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!irAoAviso) return
+    const quadro = requestAnimationFrame(() => aviso.current?.scrollIntoView({ block: 'center' }))
+    return () => cancelAnimationFrame(quadro)
+  }, [irAoAviso])
   const historico = order.entregador_historico
   if (!historico || historico.chamados.length === 0) return null
 
@@ -45,7 +51,7 @@ export function EntregadorDoPedido({ order }: { order: Order }) {
   return (
     <div className="mt-3 space-y-3">
       {historico.aviso && (
-        <div className="rounded bg-placa px-3 py-2">
+        <div ref={aviso} className="rounded bg-placa px-3 py-2">
           <p className="font-bold">{historico.aviso.texto}</p>
           <p>{historico.aviso.oQueFazer}</p>
         </div>

@@ -65,12 +65,14 @@ function Codigo({ rotulo, codigo }: { rotulo: string; codigo: string }) {
   )
 }
 
-export function DetalhePedido({ order, agora, outros, enviando, onFechar, onStatus, onPrint, onCancelMarketplace }: {
+export function DetalhePedido({ order, agora, outros, enviando, irAoAviso, onFechar, onStatus, onPrint, onCancelMarketplace }: {
   order: Order
   agora: number
   /** Pedidos que saem com o mesmo entregador. */
   outros: Companheiro[]
   enviando: boolean
+  /** Aberto pelo sinal do entregador no cartão. */
+  irAoAviso: boolean
   onFechar: () => void
   onStatus: (id: string, status: OrderStatus) => void
   onPrint: (order: Order) => void
@@ -171,12 +173,12 @@ export function DetalhePedido({ order, agora, outros, enviando, onFechar, onStat
             ? <>Retirar em {order.pickup_address?.trim() || 'endereço a combinar com a loja'}</>
             : <>{order.address}, {order.address_number}{order.address_complement ? `, ${order.address_complement}` : ''}{order.neighborhood ? <><br />{order.neighborhood}</> : null}</>}
         </p>
-        {order.customer_phone && <p className="mt-1 select-text">Telefone {telefoneLegivel(order.customer_phone, order.channel)}</p>}
+        {order.customer_phone && <p className="mt-1 select-text">Telefone do cliente {telefoneLegivel(order.customer_phone, order.channel)}</p>}
         {entregador && <p className="mt-1">{entregador}</p>}
         {corrida && <p className="mt-1 font-semibold">{corrida.texto}</p>}
         {order.channel === 'ifood' && order.ifood_pickup_code && <Codigo rotulo="Código de coleta" codigo={order.ifood_pickup_code} />}
         {codigo99Food && <Codigo rotulo={codigo99Food.tipo === 'retirada' ? 'Código de retirada' : 'Código de entrega'} codigo={codigo99Food.codigo} />}
-        <EntregadorDoPedido order={order} />
+        <EntregadorDoPedido order={order} irAoAviso={irAoAviso} />
       </Bloco>
 
       <Bloco titulo="Dinheiro">

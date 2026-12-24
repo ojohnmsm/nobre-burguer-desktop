@@ -111,7 +111,7 @@ export function Quadro({ orders, agora, atualizadoAs, carregando, falhou, onTent
   /** Nunca conseguiu carregar: não é "nenhum pedido", é não saber. */
   falhou: boolean
   onTentarDeNovo: () => void
-  onAbrir: (id: string) => void
+  onAbrir: (id: string, noAviso?: boolean) => void
   onStatus: (id: string, status: OrderStatus) => void
   enviandoIds: Set<string>
   lojas: LojaLigada[]

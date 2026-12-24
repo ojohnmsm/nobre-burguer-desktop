@@ -111,7 +111,7 @@ export interface Order {
   cobranca_marketplace?: CobrancaMarketplace | null
   /** Aviso e nomes chamados para este pedido (iFood e 99Food). Ausente em servidor antigo. */
   entregador_historico?: {
-    aviso: { texto: string; oQueFazer: string } | null
+    aviso: { etapa: 'a_caminho' | 'na_loja'; texto: string; oQueFazer: string } | null
     chamados: { id: string; nome: string | null; oQueHouve: string; motivoLoja: string | null }[]
   }
   /** Estágio do entregador do iFood, anexado na listagem. */

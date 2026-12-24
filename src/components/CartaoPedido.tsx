@@ -18,7 +18,8 @@ export interface PropsDoCartao {
    * `order` (App.tsx), o memo pula os cartões em que nada mudou.
    */
   agora: number
-  onAbrir: (id: string) => void
+  /** `noAviso`: abre já no aviso sobre o entregador. */
+  onAbrir: (id: string, noAviso?: boolean) => void
   onAvancar: (order: Order, status: OrderStatus) => void
   enviando: boolean
   /** O pedido já andou, mas o cartão ainda não saiu do lugar: o que houve com ele. */
@@ -85,6 +86,25 @@ function Recado({ texto, espera }: { texto: string; espera: boolean }) {
 /** O cartão abre: imprimir, cancelar, endereço e telefone moram lá. */
 function VerPedido() {
   return <span className="ml-auto inline-flex shrink-0 items-center whitespace-nowrap font-semibold text-verde">Ver pedido<ChevronRight size={20} strokeWidth={2.5} aria-hidden className="-mr-1" /></span>
+}
+
+/**
+ * Só quando há aviso, o que é raro. Fora do botão do cartão porque leva a outro
+ * lugar: o pedido aberto já no histórico dele. Sem placa amarela e sem som, para
+ * não disputar com quem está parado esperando.
+ */
+function SinalDoEntregador({ order, feito, onAbrir }: PropsDoCartao) {
+  if (feito || !order.entregador_historico?.aviso) return null
+  return (
+    <button
+      type="button"
+      onClick={() => onAbrir(order.id, true)}
+      aria-haspopup="dialog"
+      className="foco-dentro flex min-h-[3rem] w-full items-center rounded px-3 text-left font-semibold leading-tight text-verde underline underline-offset-2 hover:bg-azulejo"
+    >
+      Entregador: veja o histórico
+    </button>
+  )
 }
 
 const ANDAMENTO: Partial<Record<OrderStatus, string>> = {
@@ -202,6 +222,7 @@ export const CartaoPedido = memo(function CartaoPedido(props: PropsDoCartao) {
           {passouDoPrazo && <span className="mt-1 block font-bold text-perigo">Passou dos {PRAZO_IFOOD_MIN} min. Confira no iFood.</span>}
         </span>
       </button>
+      <SinalDoEntregador {...props} />
       <Acao {...props} />
     </article>
   )
@@ -238,6 +259,7 @@ export const CartaoCurto = memo(function CartaoCurto(props: PropsDoCartao) {
         {entregador && <Recado {...entregador} />}
         {corrida && <Recado texto={corrida} espera={corridaEspera} />}
       </button>
+      <SinalDoEntregador {...props} />
       <Acao {...props} />
     </article>
   )

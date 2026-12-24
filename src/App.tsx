@@ -67,6 +67,8 @@ function AppInterno() {
   const [falhouCarga, setFalhouCarga] = useState(false)
   const [atualizadoEm, setAtualizadoEm] = useState<number | null>(null)
   const [abertoId, setAbertoId] = useState<string | null>(null)
+  // Aberto pelo sinal do cartão: a folha já desce até o aviso do entregador.
+  const [noAvisoId, setNoAvisoId] = useState<string | null>(null)
   const [autoPrint, setAutoPrint] = useState(true)
   const [scannerReady, setScannerReady] = useState(false)
   const [avisos, setAvisos] = useState<Aviso[]>([])
@@ -816,8 +818,9 @@ function AppInterno() {
   const abertoNaFila = aberto !== null && orders.some(o => o.id === aberto.id)
 
   // Abrir o pedido é "ter visto": o alerta para em todos os aparelhos.
-  const abrirPedido = useCallback((id: string) => {
+  const abrirPedido = useCallback((id: string, noAviso = false) => {
     if (ordersRef.current.some(o => o.id === id)) ackOrder(id)
+    setNoAvisoId(noAviso ? id : null)
     setAbertoId(id)
   }, [ackOrder])
 
@@ -978,6 +981,7 @@ function AppInterno() {
           agora={agora}
           outros={companheirosDeCorrida(orders, agora).get(aberto.id)?.outros ?? []}
           enviando={enviandoIds.has(aberto.id)}
+          irAoAviso={noAvisoId === aberto.id}
           onFechar={() => setAbertoId(null)}
           onStatus={abertoNaFila ? updateStatus : updateStatusHistorico}
           onPrint={printOrder}
