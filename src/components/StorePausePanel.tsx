@@ -111,7 +111,7 @@ function BlocoLoja({ loja, unica, notify, aoMudar, aoMudarCardapio }: {
       cancelarRotulo: 'Manter aberto',
       perigo: true,
     })
-    if (ok) await agir({ alvo: 'loja', acao: 'pausar' }, 'Cardápio próprio fechado. Para reabrir, volte a esta tela.')
+    if (ok) await agir({ alvo: 'loja', acao: 'pausar' }, 'Cardápio próprio fechado. Para reabrir, use o mesmo botão da barra.')
   }
 
   const lojaInfo = estado?.loja
