@@ -213,7 +213,7 @@ export function Quadro({ orders, agora, atualizadoAs, carregando, falhou, onTent
 
       {/* Numa coluna só, o título "Saiu para entrega" gruda no pé enquanto o lugar
           dele está fora da tela; por isso ele e os cartões são filhos diretos do que rola. */}
-      <ColunaRolavel className={ROLAVEL} contar="[aria-label=Pronto] article" peFixoPx={peFixoPx}>
+      <ColunaRolavel className={ROLAVEL} contar={larga ? 'article' : '[aria-label=Pronto] article'} peFixoPx={peFixoPx}>
       <div className={`grid content-start gap-x-4 gap-y-6 min-[620px]:grid-cols-2 lg:flex lg:flex-col lg:gap-0 3xl:grid 3xl:grid-cols-2 3xl:gap-x-4 3xl:gap-y-6 ${FIM}`}>
         <section aria-label="Pronto" className="min-w-0">
           <Titulo quantos={pronto.length}>Pronto</Titulo>
@@ -267,7 +267,7 @@ function CardapioParado({ paradas, varias, agora, onReabrir, reabrindoId }: {
         </div>
       }
     >
-      Pedidos do site e do WhatsApp não entram{paradas.length === 1 && primeira.parado.ate ? ' até lá, e ele volta sozinho' : ''}. O iFood e a 99Food são à parte.
+      Pedidos do site e do WhatsApp não entram{paradas.length === 1 && primeira.parado.ate ? ' até lá. Depois vale o horário da loja' : ''}. O iFood e a 99Food são à parte.
     </Vazio>
   )
 }
