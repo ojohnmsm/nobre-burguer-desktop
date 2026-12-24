@@ -243,8 +243,8 @@ export function montarCenario(nomes: string[]): Cenario {
   const naLoja = new Set<string>()
   if (tem('aviso-entregador')) pedidos = pedidos.map(o => {
     const chamados = (nome: string) => [
-      { id: uuid(), nome: 'BRENO SALES', oQueHouve: 'Trocado antes de chegar à loja, depois de 4 min', motivoLoja: null },
-      { id: uuid(), nome, oQueHouve: 'Em andamento', motivoLoja: null },
+      { id: uuid(), nome: 'BRENO SALES', oQueHouve: 'Trocado antes de chegar à loja, depois de 4 min', faltaMotivo: false, motivoLoja: null },
+      { id: uuid(), nome, oQueHouve: 'Em andamento', faltaMotivo: false, motivoLoja: null },
     ]
     if (o.channel === '99food' && o.status === 'ready_to_pickup') return { ...o, external_payload: entregador99(120, 'LUIS FERNANDO', 7, 'codigo'), entregador_historico: {
       aviso: { etapa: 'a_caminho' as const, resumo: '2 de 5 cancelados depois que pegou', texto: 'Luis está a caminho. Em 90 dias, 2 dos 5 pedidos que ficaram com ele aqui foram cancelados depois que ele pegou. A 99Food não informou o motivo.', oQueFazer: 'Se ele demorar, abra o pedido no app da 99Food e mande um lembrete.' },

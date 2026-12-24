@@ -38,6 +38,8 @@ export function EntregadorDoPedido({ order, irAoAviso }: { order: Order; irAoAvi
   const historico = order.entregador_historico
   if (!historico || historico.chamados.length === 0) return null
 
+  const motivoDe = (c: { id: string; motivoLoja: string | null }) => (c.id in marcados ? marcados[c.id] : c.motivoLoja) ?? ''
+
   async function marcar(id: string, escolhido: string) {
     const motivo = escolhido || null
     setEnviando(id)
@@ -60,9 +62,9 @@ export function EntregadorDoPedido({ order, irAoAviso }: { order: Order; irAoAvi
         <summary className="flex min-h-[3rem] cursor-pointer items-center font-semibold underline">Marcar o que aconteceu com o entregador</summary>
         <div className="space-y-4 pb-2 pt-1">
           {historico.chamados.map(c => (
-            <Campo key={c.id} rotulo={`O que aconteceu com ${nomeLegivel(c.nome)}?`} ajuda={c.oQueHouve} erro={erro?.id === c.id ? erro.texto : null}>
+            <Campo key={c.id} rotulo={`O que aconteceu com ${nomeLegivel(c.nome)}?`} ajuda={c.faltaMotivo && !motivoDe(c) ? `${c.oQueHouve}, motivo não informado` : c.oQueHouve} erro={erro?.id === c.id ? erro.texto : null}>
               {ligacao => (
-                <Selecao {...ligacao} value={(c.id in marcados ? marcados[c.id] : c.motivoLoja) ?? ''} disabled={enviando === c.id} onChange={e => void marcar(c.id, e.target.value)}>
+                <Selecao {...ligacao} value={motivoDe(c)} disabled={enviando === c.id} onChange={e => void marcar(c.id, e.target.value)}>
                   <option value="">Nada marcado</option>
                   {MOTIVOS.map(([valor, rotulo]) => <option key={valor} value={valor}>{rotulo}</option>)}
                 </Selecao>

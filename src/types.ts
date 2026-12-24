@@ -112,7 +112,7 @@ export interface Order {
   /** Aviso e nomes chamados para este pedido (iFood e 99Food). Ausente em servidor antigo. */
   entregador_historico?: {
     aviso: { etapa: 'a_caminho' | 'na_loja'; /** Para o cartão do quadro. */ resumo: string; texto: string; oQueFazer: string } | null
-    chamados: { id: string; nome: string | null; oQueHouve: string; motivoLoja: string | null }[]
+    chamados: { id: string; nome: string | null; oQueHouve: string; /** Escrever que ninguém informou o motivo, até a loja marcar. */ faltaMotivo: boolean; motivoLoja: string | null }[]
   }
   /** Estágio do entregador do iFood, anexado na listagem. */
   ifood_driver?: {
