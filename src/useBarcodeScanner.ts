@@ -4,6 +4,7 @@ import { orderLabel } from './orderLabel'
 import { STATUS_LABELS, type Order } from './types'
 import type { ScanReadyResult } from './electron-api'
 import { extractOrderQrPayload, QR_ORDER_MARKER } from './barcodePayload'
+import { marketplaceComArtigo } from './canais'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -111,7 +112,7 @@ export function useBarcodeScanner({ ordersRef, markReady, notify, enabled }: Use
         // O servidor devolve o número completo; o cartão mostra o curto.
         const rotulo = pedido ? orderLabel(pedido) : result.label
         if (result.requested) {
-          notify(`Pedido ${rotulo} enviado ao ${result.channel === 'ifood' ? 'iFood' : '99Food'}. Falta ele confirmar.`)
+          notify(`Pedido ${rotulo} enviado. Falta ${marketplaceComArtigo(result.channel).o} confirmar.`)
           return
         }
         notify(`Pedido ${rotulo} marcado como pronto`)

@@ -8,7 +8,7 @@ import { CancelIfoodDialog } from './components/CancelIfoodDialog'
 import { StorePausePanel } from './components/StorePausePanel'
 import { DisputasPanel } from './components/DisputasPanel'
 import { CasosPanel } from './components/CasosPanel'
-import { Avisos, Faixa } from './components/Avisos'
+import { Avisos, Faixa, type WhatsappDaLoja } from './components/Avisos'
 import { Cabecalho, type Tab } from './components/Cabecalho'
 import { DetalhePedido } from './components/DetalhePedido'
 import { Historico } from './components/Historico'
@@ -19,9 +19,12 @@ import { ehMarketplace, fmtMoney, STATUS_LABELS, type Order, type OrderStatus } 
 import { rankStatus } from './orderFlow'
 import { useBarcodeScanner } from './useBarcodeScanner'
 import { orderLabel } from './orderLabel'
+import { avisoDoCardapio } from './cardapio'
+import { marketplaceComArtigo } from './canais'
+import { COMO_PEGAR_O_CODIGO } from './pareamento'
 import { horaDe } from './quando'
 import { agoraServidor, aguardandoHorario, definirDiferencaRelogio, entregadorDoPedido } from './orderTiming'
-import type { CasoAtendente, FalhaImpressao, ResultadoImpressao, SaudeApp, ScanReadyResult, WhatsappConnectionState, WhatsappStatusConversation } from './electron-api'
+import type { CasoAtendente, FalhaImpressao, LojaLigada, ResultadoImpressao, SaudeApp, ScanReadyResult, WhatsappStatusConversation } from './electron-api'
 import { getEstadoAudio, loadNotificationSounds, onEstadoAudio, playCasoAlert, playDriverArrivedAlert, playMessageAlert, playOrderAlert, silenciadoAteMs, tentarLiberarAudio } from './notification-sound'
 
 const HISTORY_PAGE_SIZE = 30
@@ -30,11 +33,6 @@ const HISTORY_PAGE_SIZE = 30
 // Pix ou cartão online ainda pendente na tela, no som ou na impressão.
 function isOperationalOrder(order: Order): boolean {
   return order.status !== 'awaiting_payment'
-}
-
-// "o iFood", "o 99Food" — a mensagem tem que dizer quem não respondeu.
-function nomeMarketplace(channel: string | null | undefined): string {
-  return channel === '99food' ? '99Food' : channel === 'ifood' ? 'iFood' : 'marketplace'
 }
 
 function impressaoOk(resultado: ResultadoImpressao): boolean {
@@ -62,7 +60,7 @@ export default function App() {
 function AppInterno() {
   const confirmar = useConfirmar()
   const [tab, setTab] = useState<Tab>('kanban')
-  const [stores, setStores] = useState<{ id: string; storeName: string | null; online: boolean; ifoodConectado: boolean; ifoodPollingParadoSegundos: number | null }[]>([])
+  const [stores, setStores] = useState<LojaLigada[]>([])
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   // Última carga pedida por esta tela falhou: sem lista, a tela não pode dizer "nenhum pedido".
@@ -209,7 +207,7 @@ function AppInterno() {
     setAtualizadoEm(Date.now())
 
     for (const recusado of marketplaceSemConfirmacao) {
-      notify(`O ${nomeMarketplace(recusado.channel)} não confirmou o pedido ${orderLabel(recusado)}. Ele voltou para a etapa anterior.`, 'erro')
+      notify(`${marketplaceComArtigo(recusado.channel).O} não confirmou o pedido ${orderLabel(recusado)}. Ele voltou para a etapa anterior.`, 'erro')
     }
 
     // Pedido de balcão lançado neste aparelho: quem digitou já o viu, então não
@@ -263,6 +261,20 @@ function AppInterno() {
     }
   }, [notify, aplicarPedidosRecebidos])
 
+  // Loja que não respondeu agora mantém o que se sabia do cardápio dela: a
+  // internet cair não reabre a loja.
+  const receberLojas = useCallback((lista: LojaLigada[]) => {
+    setStores(anteriores => lista.map(loja => {
+      const antes = loja.online ? undefined : anteriores.find(a => a.id === loja.id)
+      return antes ? { ...loja, cardapioLigado: antes.cardapioLigado, pausadaAte: antes.pausadaAte } : loja
+    }))
+  }, [])
+
+  const loadStores = useCallback(
+    () => window.api.getStores().then(receberLojas).catch(() => {}),
+    [receberLojas],
+  )
+
   const readConfig = useCallback(async () => {
     const config = await window.api.getConfig()
     // Pergunta à lista, não aos campos de compatibilidade: é a lista que
@@ -275,14 +287,13 @@ function AppInterno() {
     // Os nomes das lojas vêm junto: sem servidor configurado não há a quem
     // perguntar, e com ele configurado a resposta muda se o código for trocado.
     if (ready) {
-      const lista = await window.api.getStores().catch(() => [])
-      setStores(lista)
+      receberLojas(await window.api.getStores().catch(() => []))
     } else {
       setStores([])
     }
 
     return ready
-  }, [])
+  }, [receberLojas])
 
   useEffect(() => {
     let active = true
@@ -384,11 +395,9 @@ function AppInterno() {
   // periodicamente — é o que alimenta os chips de "sem conexão" na barra.
   useEffect(() => {
     if (!configured) return
-    const interval = window.setInterval(() => {
-      void window.api.getStores().then(setStores).catch(() => {})
-    }, 60000)
+    const interval = window.setInterval(() => { void loadStores() }, 60000)
     return () => window.clearInterval(interval)
-  }, [configured])
+  }, [configured, loadStores])
 
   // Sons: carrega depois de parear, ao voltar de Configurações e a cada hora —
   // antes eram buscados uma vez, antes do pareamento, e ficavam no padrão.
@@ -456,7 +465,7 @@ function AppInterno() {
   // local — senão o alerta sonoro voltava toda vez que o app reiniciava ou
   // era usado em outro PC, mesmo já tendo sido lido.
   const [whatsappConversations, setWhatsappConversations] = useState<WhatsappStatusConversation[]>([])
-  const [connectionStates, setConnectionStates] = useState<WhatsappConnectionState[]>([])
+  const [connectionStates, setConnectionStates] = useState<WhatsappDaLoja[]>([])
   const [openConversation, setOpenConversation] = useState<WhatsappStatusConversation | null>(null)
 
   // ── Cartões de um toque do atendente (degrau 3) ──
@@ -523,11 +532,11 @@ function AppInterno() {
   const conversationsNeedingAttention = whatsappConversations.filter(conversationNeedsAttention)
   // Cada loja tem a própria instância — uma desconectada já é o suficiente
   // pro alerta, mesmo com as outras normais.
-  // Queda é só 'close'. 'erro' quer dizer que o servidor não soube dizer (é o
-  // que volta para a loja que nunca ligou o WhatsApp) e 'connecting' se resolve
-  // sozinho: nenhum dos dois é a loja perdendo venda agora.
-  const conexoesWhatsappDesconectadas = connectionStates.filter(cs => cs.state === 'close')
-  const whatsappDisconnected = conexoesWhatsappDesconectadas.length > 0
+  // Queda certa é só 'close', e só ela toca o som. 'connecting' costuma se
+  // resolver sozinho e 'erro' quer dizer que o servidor não soube dizer: os dois
+  // só viram faixa quando demoram (Avisos.tsx). Loja que nunca ligou o WhatsApp
+  // responde 404 e nem entra nesta lista.
+  const whatsappDisconnected = connectionStates.some(cs => cs.state === 'close')
   const semImpressora = saude?.autoPrintSemImpressora === true && saude.conexoes.length > 0
 
   // Alerta sonoro toca UMA vez quando aparece, não em laço até reconhecer. O
@@ -575,7 +584,12 @@ function AppInterno() {
     try {
       const data = await window.api.getWhatsappStatus()
       setWhatsappConversations(data.conversations ?? [])
-      setConnectionStates(data.connectionStates ?? [])
+      // Desde quando cada loja está neste estado: "reconectando" há dez segundos
+      // é normal, há cinco minutos é a loja sem responder ninguém.
+      setConnectionStates(anteriores => (data.connectionStates ?? []).map(nova => {
+        const antes = anteriores.find(a => a.connectionId === nova.connectionId)
+        return { ...nova, desde: antes?.state === nova.state ? antes.desde : agoraServidor() }
+      }))
     } catch {
       // Silencioso: não deve travar o resto do app se o WhatsApp estiver fora do ar.
     }
@@ -659,7 +673,7 @@ function AppInterno() {
         // evento real confirma no próximo polling e o merge de loadOrders segura
         // a posição até lá (ou reverte no timeout de 90s). A mensagem já vem do
         // servidor nomeando o marketplace certo (ver applyOrderStatusChange).
-        notify(res.message || `Pedido ${rotulo} enviado ao ${nomeMarketplace(alvo?.channel)}. Falta ele confirmar.`)
+        notify(res.message || `Pedido ${rotulo} enviado. Falta ${marketplaceComArtigo(alvo?.channel).o} confirmar.`)
         return
       }
       optimisticRef.current.delete(id)
@@ -763,7 +777,7 @@ function AppInterno() {
     const nextValue = !autoPrint
     await window.api.saveConfig({ autoPrint: nextValue ? 'true' : 'false' })
     setAutoPrint(nextValue)
-    notify(nextValue ? 'Impressão automática ligada' : 'Impressão automática pausada. As comandas não saem sozinhas.')
+    notify(nextValue ? 'Impressão automática ligada' : 'Impressão automática desligada. As comandas não saem sozinhas.')
   }
 
   async function handleSettingsSaved() {
@@ -805,6 +819,24 @@ function AppInterno() {
 
   const conversasEsperando = conversationsNeedingAttention.length
 
+  const [reabrindoId, setReabrindoId] = useState<string | null>(null)
+  // Só o cardápio próprio: iFood e 99Food têm chave própria em Pausar loja.
+  async function reabrirCardapio(loja: LojaLigada) {
+    const ok = await confirmar({
+      titulo: `Reabrir o cardápio próprio${stores.length > 1 && loja.storeName ? ` da ${loja.storeName}` : ''}?`,
+      descricao: 'Volta a receber pedidos do site e do WhatsApp, dentro do horário da loja. O iFood e a 99Food não mudam.',
+      confirmarRotulo: 'Reabrir cardápio',
+      cancelarRotulo: 'Manter fechado',
+    })
+    if (!ok) return
+    setReabrindoId(loja.id)
+    const res = await window.api.setStorePause({ alvo: 'loja', acao: 'retomar' }, loja.id).catch(() => ({ ok: false, error: undefined }))
+    if (res.ok) notify('Cardápio próprio reaberto. Volta a seguir o horário.')
+    else notify(res.error || 'O cardápio continua fechado: o servidor não respondeu. Tente de novo.', 'erro')
+    await loadStores()
+    setReabrindoId(null)
+  }
+
   return (
     <div className={`flex h-screen select-none flex-col overflow-hidden bg-white text-base text-grafite ${windowMaximized || window.api.plataforma === 'android' ? '' : 'border border-campo'}`}>
       <Cabecalho
@@ -818,6 +850,7 @@ function AppInterno() {
         onAtualizar={() => void loadOrders()}
         impressao={semImpressora ? 'sem-impressora' : autoPrint ? 'ligada' : 'pausada'}
         onImpressao={() => void toggleAutoPrint()}
+        cardapio={avisoDoCardapio(stores, agora)}
         onPausar={() => setPausePanelOpen(v => !v)}
         pausaAberta={pausePanelOpen}
         janela={window.api.plataforma !== 'android'}
@@ -831,7 +864,7 @@ function AppInterno() {
           agora={agora}
           lojas={stores}
           saude={saude}
-          whatsappCaiu={conexoesWhatsappDesconectadas}
+          whatsapp={connectionStates}
           pedidos={pendentes}
           onVerPedido={id => { setTab('kanban'); abrirPedido(id) }}
           falhas={falhasImpressao}
@@ -912,7 +945,7 @@ function AppInterno() {
             titulo={`Ligue ${window.api.plataforma === 'android' ? 'este tablet' : 'este computador'} à sua loja`}
             acao={<Botao variante="primario" grande onClick={() => setTab('settings')}>Digitar o código</Botao>}
           >
-            No painel da loja, abra Integrações e toque em &quot;Ligar um aparelho&quot;. Ele mostra um código de 8 letras e números para digitar aqui.
+            {COMO_PEGAR_O_CODIGO}
           </Vazio>
         )}
 
@@ -927,6 +960,9 @@ function AppInterno() {
             onAbrir={abrirPedido}
             onStatus={updateStatus}
             enviandoIds={enviandoIds}
+            lojas={stores}
+            onReabrirCardapio={loja => void reabrirCardapio(loja)}
+            reabrindoId={reabrindoId}
           />
         )}
       </main>
@@ -959,6 +995,7 @@ function AppInterno() {
           stores={stores.map(s => ({ id: s.id, storeName: s.storeName }))}
           onClose={() => setPausePanelOpen(false)}
           notify={notify}
+          aoMudarCardapio={loadStores}
           onAbrirEsgotar={() => { setPausePanelOpen(false); setTab('esgotar') }}
         />
       )}

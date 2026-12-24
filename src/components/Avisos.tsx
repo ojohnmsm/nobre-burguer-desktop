@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import type { FalhaImpressao, SaudeApp, WhatsappConnectionState } from '../electron-api'
+import type { FalhaImpressao, LojaLigada, SaudeApp, WhatsappConnectionState } from '../electron-api'
 import type { Order } from '../types'
 import { orderLabel } from '../orderLabel'
 import { faltaNoIfood, ifoodUrgente } from '../pedido'
-import { paradoDesde } from '../quando'
+import { paradoDesde, textoEspera } from '../quando'
 import { Botao, Folha } from './pecas'
 
 /**
@@ -15,13 +15,19 @@ import { Botao, Folha } from './pecas'
 
 interface Problema { chave: string; texto: string; acoes?: ReactNode }
 
-interface Loja { id: string; storeName: string | null; online: boolean; ifoodConectado: boolean; ifoodPollingParadoSegundos: number | null }
+/** O WhatsApp de uma loja e há quanto tempo (ms) ele está nesse estado. */
+export type WhatsappDaLoja = WhatsappConnectionState & { desde: number }
+
+/** Reconectar leva segundos; passou disto, o cliente está falando sozinho. */
+const WHATSAPP_RECONECTANDO_MIN = 5
+/** O servidor sem saber dizer costuma ser um soluço dele; passou disto, vale a loja testar. */
+const WHATSAPP_SEM_RESPOSTA_MIN = 10
 
 interface Props {
   agora: number
-  lojas: Loja[]
+  lojas: LojaLigada[]
   saude: SaudeApp | null
-  whatsappCaiu: WhatsappConnectionState[]
+  whatsapp: WhatsappDaLoja[]
   /** Fila à vista, para o pedido que o iFood está para cancelar. */
   pedidos: Order[]
   onVerPedido: (id: string) => void
@@ -65,7 +71,7 @@ function AcoesDaComanda({ falha, onReimprimir, onDispensar }: { falha: FalhaImpr
 }
 
 export function Avisos(props: Props) {
-  const { agora, lojas, saude, whatsappCaiu, pedidos, onVerPedido, falhas, onReimprimir, onDispensarFalha, onAbrirConfiguracoes, audioBloqueado, onLiberarAudio } = props
+  const { agora, lojas, saude, whatsapp, pedidos, onVerPedido, falhas, onReimprimir, onDispensarFalha, onAbrirConfiguracoes, audioBloqueado, onLiberarAudio } = props
   const [relogioDispensadoMin, setRelogioDispensadoMin] = useState<number | null>(null)
   const [verTodos, setVerTodos] = useState(false)
 
@@ -147,12 +153,22 @@ export function Avisos(props: Props) {
     })
   }
 
-  for (const w of whatsappCaiu) {
-    problemas.push({
-      chave: `whatsapp-${w.connectionId}`,
-      texto: `O WhatsApp ${w.storeLabel ? `da ${w.storeLabel}` : 'da loja'} caiu e o cliente não recebe resposta. Reconecte no painel, em Integrações.`,
-    })
+  const haMin = (w: WhatsappDaLoja) => Math.floor((agora - w.desde) / 60_000)
+  const daLoja = (w: WhatsappDaLoja) => (w.storeLabel ? ` da ${w.storeLabel}` : '')
+  for (const w of whatsapp) {
+    if (w.state === 'close') {
+      problemas.push({
+        chave: `whatsapp-${w.connectionId}`,
+        texto: `O WhatsApp${daLoja(w) || ' da loja'} caiu e o cliente não recebe resposta. Reconecte no painel, em Integrações.`,
+      })
+    } else if (w.state === 'connecting' && haMin(w) >= WHATSAPP_RECONECTANDO_MIN) {
+      problemas.push({
+        chave: `whatsapp-${w.connectionId}`,
+        texto: `O WhatsApp${daLoja(w)} está tentando reconectar há ${textoEspera(haMin(w))}. Os clientes podem estar sem resposta.`,
+      })
+    }
   }
+  const whatsappSemSaber = whatsapp.filter(w => w.state === 'erro' && haMin(w) >= WHATSAPP_SEM_RESPOSTA_MIN)
 
   const diferenca = saude?.diferencaRelogioMs ?? 0
   const relogioMin = Math.round(Math.abs(diferenca) / 60000)
@@ -169,6 +185,9 @@ export function Avisos(props: Props) {
           Mais {resto.length} problemas fazem a loja perder pedido
         </Faixa>
       )}
+      {whatsappSemSaber.map(w => (
+        <Faixa key={w.connectionId} tom="branca">Não dá para saber se o WhatsApp{daLoja(w)} está respondendo. Mande um oi de outro celular para testar.</Faixa>
+      ))}
       {relogioErrado && (
         <Faixa tom="branca" acoes={<Botao onClick={() => setRelogioDispensadoMin(relogioMin)}>Entendi</Botao>}>
           O relógio deste aparelho está {relogioMin} min errado. Os tempos desta tela já usam a hora certa.

@@ -4,6 +4,7 @@ import type { DesktopConfig, DesktopConfigInput, PrinterInfo } from '../electron
 import { playMessageAlert, playOrderAlert } from '../notification-sound'
 import { useConfirmar } from './Confirmar'
 import { SaudeDoBalcaoAndroid } from './SaudeDoBalcaoAndroid'
+import { COMO_PEGAR_O_CODIGO } from '../pareamento'
 import { Botao, Campo, Entrada, Interruptor, Selecao, TopoDaTela } from './pecas'
 
 interface Props {
@@ -269,7 +270,7 @@ export function Settings({ onSaved }: Props) {
         <div>
           <Campo
             rotulo={config.connections.length === 0 ? 'Código para ligar a loja' : 'Código para ligar outra loja'}
-            ajuda={'No painel da loja, abra Integrações, toque em "Ligar um aparelho" e digite aqui o código de 8 letras e números.'}
+            ajuda={COMO_PEGAR_O_CODIGO}
           >
             {ligacao => (
               <Entrada
@@ -386,12 +387,12 @@ export function Settings({ onSaved }: Props) {
 
         {config.autoPrint === 'true' && (
           <div className="grid gap-4 min-[600px]:grid-cols-2">
-            <Campo rotulo="Imprimir sozinho quais pedidos" ajuda="Se o aplicativo do iFood ou do 99Food já imprime a comanda dele, escolha só os da loja.">
+            <Campo rotulo="Imprimir sozinho quais pedidos" ajuda="Se o aplicativo do iFood ou da 99Food já imprime a comanda dele, escolha só os da loja.">
               {ligacao => (
                 <Selecao {...ligacao} value={config.autoPrintChannels} onChange={event => mudarCampo('autoPrintChannels', event.target.value)}>
                   <option value="all">Todos</option>
                   <option value="own">Só da loja: cardápio, WhatsApp e balcão</option>
-                  <option value="ifood">Só do iFood e do 99Food</option>
+                  <option value="ifood">Só do iFood e da 99Food</option>
                 </Selecao>
               )}
             </Campo>

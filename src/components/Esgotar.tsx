@@ -17,7 +17,7 @@ import { Botao, Entrada, Escolha, Selecao, TopoDaTela } from './pecas'
  * O servidor faz as contas (até quando é "até a loja abrir de novo", a frase
  * de quando volta, se a categoria ou o horário barram o item). Aqui só se
  * mostra e se devolve o modo escolhido. Vale só para o canal próprio: a rota
- * não mexe no iFood nem no 99Food, e a tela diz isso.
+ * não mexe no iFood nem na 99Food, e a tela diz isso.
  */
 
 type Notify = (mensagem: string, tipo?: 'info' | 'erro') => void
@@ -225,7 +225,7 @@ export function Esgotar({ stores, notify }: Props) {
       <div className="shrink-0 border-b border-linha px-4 pb-3 pt-4">
         <div className="mx-auto max-w-[64rem]">
           <TopoDaTela titulo="Esgotar um produto">
-            Vale para o cardápio próprio e o WhatsApp. No iFood e no 99Food, esgote no aplicativo de cada um.
+            Vale para o cardápio próprio e o WhatsApp. No iFood e na 99Food, esgote no aplicativo de cada um.
           </TopoDaTela>
           <div className="flex flex-wrap gap-2">
             {stores.length > 1 && (

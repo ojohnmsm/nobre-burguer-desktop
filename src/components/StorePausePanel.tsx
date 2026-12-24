@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { StorePauseState } from '../electron-api'
-import { horaDe } from '../quando'
+import { ateQuando } from '../cardapio'
 import { useConfirmar } from './Confirmar'
 import { Botao, Folha } from './pecas'
 
 /**
  * Pausar/retomar a loja pelo app da cozinha — cardápio próprio, iFood e 99Food.
+ * Cada bloco diz o nome do canal no próprio botão ou logo acima dele: ninguém
+ * pode parar o iFood achando que mexeu no cardápio próprio.
  *
  * Só a ação por tempo indeterminado (fechar o cardápio próprio) pede
  * confirmação. Pausa temporária de marketplace e "Retomar" agem direto e
  * avisam o fato: um toque a mais, no meio do rush, custa mais que desfazer.
- * O estado do iFood e do 99Food custam chamadas às APIs deles, então só são
- * consultados aqui, ao abrir o painel e depois de cada ação — nunca no polling
+ * O estado do iFood e da 99Food custa chamadas às APIs deles, então só é
+ * consultado aqui, ao abrir o painel e depois de cada ação — nunca no polling
  * de 10s dos pedidos.
  */
 
@@ -33,7 +35,7 @@ interface Loja {
 
 type Notify = (m: string, tipo?: 'info' | 'erro') => void
 
-const horaCurta = (iso: string) => horaDe(Date.parse(iso))
+const horaCurta = (iso: string) => ateQuando(iso, Date.now())
 
 function rotuloDuracao(min: number): string {
   if (min < 60) return `${min} minutos`
@@ -41,12 +43,13 @@ function rotuloDuracao(min: number): string {
   return `${h} ${h === 1 ? 'hora' : 'horas'}`
 }
 
-function BlocoLoja({ loja, unica, notify, aoMudar }: {
+function BlocoLoja({ loja, unica, notify, aoMudar, aoMudarCardapio }: {
   loja: Loja
   unica: boolean
   notify: Notify
   /** Diz ao painel se algo desta loja está pausado/fechado (null = sem dado). */
   aoMudar: (lojaId: string, algoPausado: boolean | null) => void
+  aoMudarCardapio?: () => void
 }) {
   const confirmar = useConfirmar()
   const [estado, setEstado] = useState<StorePauseState | null>(null)
@@ -91,6 +94,7 @@ function BlocoLoja({ loja, unica, notify, aoMudar }: {
       const res = await window.api.setStorePause(body, loja.id)
       if (!res.ok) { notify(res.error || 'Não deu para concluir: o servidor não confirmou a mudança. Tente de novo.', 'erro'); return }
       notify(aviso)
+      if (body.alvo === 'loja') aoMudarCardapio?.()
       await carregar()
     } catch {
       notify('Não deu para concluir: o servidor não respondeu. Tente de novo.', 'erro')
@@ -102,19 +106,21 @@ function BlocoLoja({ loja, unica, notify, aoMudar }: {
   async function fecharCardapioProprio() {
     const ok = await confirmar({
       titulo: `Fechar o cardápio próprio de ${nome}?`,
-      descricao: 'Fica fechado até você reabrir, mesmo dentro do horário. Pedidos pelo cardápio próprio e pelo WhatsApp deixam de entrar.',
+      descricao: 'Fica fechado até você reabrir, mesmo dentro do horário. Pedidos do site e do WhatsApp deixam de entrar. O iFood e a 99Food continuam como estão.',
       confirmarRotulo: 'Fechar cardápio',
       cancelarRotulo: 'Manter aberto',
       perigo: true,
     })
-    if (ok) await agir({ alvo: 'loja', acao: 'pausar' }, 'Cardápio próprio fechado. Reabra em Pausar loja.')
+    if (ok) await agir({ alvo: 'loja', acao: 'pausar' }, 'Cardápio próprio fechado. Para reabrir, toque no botão amarelo da barra.')
   }
 
   const lojaInfo = estado?.loja
   const overrideAtivo = lojaInfo?.overrideAtivo ?? true
   const dentroDoHorario = lojaInfo?.dentroDoHorario ?? true
   const lojaAberta = lojaInfo?.aberta ?? true // efetivo: chave geral E horário
-  const lojaTexto = !overrideAtivo ? 'Fechado até você reabrir'
+  const pausadaAte = lojaInfo?.pausadaAte
+  // O servidor desliga `overrideAtivo` nas duas pausas; a que tem hora volta sozinha.
+  const lojaTexto = !overrideAtivo ? (pausadaAte ? `Pausado até ${horaCurta(pausadaAte)}. Volta sozinho.` : 'Fechado até você reabrir')
     : !dentroDoHorario ? 'Fechado pelo horário. Abre sozinho na hora configurada.'
     : lojaAberta ? 'Aberto' : 'Fechado'
   const ifood = estado?.ifood
@@ -127,7 +133,7 @@ function BlocoLoja({ loja, unica, notify, aoMudar }: {
       {!unica && <h3 className="mb-1 font-display text-numero font-extrabold">{nome}</h3>}
 
       {carregando ? (
-        <p>Consultando a loja, o iFood e o 99Food.</p>
+        <p>Consultando a loja, o iFood e a 99Food.</p>
       ) : falhou ? (
         <>
           <p className="mb-3 font-semibold text-perigo">Não deu para consultar a loja: o servidor não respondeu.</p>
@@ -140,12 +146,13 @@ function BlocoLoja({ loja, unica, notify, aoMudar }: {
           <Canal nome="Cardápio próprio e WhatsApp" situacao={lojaTexto} parado={!overrideAtivo}>
             {overrideAtivo
               ? <Botao disabled={ocupado} aria-label="Fechar cardápio próprio" onClick={() => void fecharCardapioProprio()}>Fechar até eu reabrir</Botao>
-              : <Botao variante="primario" disabled={ocupado} aria-label="Reabrir cardápio próprio" onClick={() => void agir({ alvo: 'loja', acao: 'retomar' }, 'Cardápio próprio reaberto. Volta a seguir o horário.')}>Reabrir</Botao>}
+              : <Botao variante="primario" disabled={ocupado} aria-label="Reabrir cardápio próprio" onClick={() => void agir({ alvo: 'loja', acao: 'retomar' }, 'Cardápio próprio reaberto. Volta a seguir o horário.')}>{pausadaAte ? 'Reabrir agora' : 'Reabrir'}</Botao>}
+            <p className="mt-2 text-grafite-medio">Não mexe no iFood nem na 99Food.</p>
           </Canal>
 
           {!ifood?.conectada ? <Canal nome="iFood" situacao="Não conectado nesta loja" /> : ifood.pausada ? (
             <Canal nome="iFood" situacao={`Pausado${ifood.pausadaAte ? ` até ${horaCurta(ifood.pausadaAte)}` : ''}`} parado>
-              <Botao variante="primario" disabled={ocupado} aria-label="Retomar iFood" onClick={() => void agir({ alvo: 'ifood', acao: 'retomar' }, 'iFood retomado')}>Voltar a receber</Botao>
+              <Botao variante="primario" disabled={ocupado} aria-label="Retomar iFood" onClick={() => void agir({ alvo: 'ifood', acao: 'retomar' }, 'O iFood voltou a receber pedidos')}>Voltar a receber do iFood</Botao>
             </Canal>
           ) : (
             <Canal
@@ -153,13 +160,13 @@ function BlocoLoja({ loja, unica, notify, aoMudar }: {
               situacao={ifood.recebendo === false ? `Fechado${ifood.motivo ? `, ${ifood.motivo.toLowerCase()}` : ''}` : ifood.recebendo ? 'Recebendo pedidos' : 'Conectado'}
               parado={ifood.recebendo === false}
             >
-              <p className="mb-2">Pausar por</p>
+              <p className="mb-2">Pausar o iFood por</p>
               <div className={pausas}>
                 {OPCOES_PAUSA.map(min => (
                   <Botao
                     key={min}
                     disabled={ocupado}
-                    aria-label={`Pausar iFood por ${rotuloDuracao(min)}`}
+                    aria-label={`Pausar o iFood por ${rotuloDuracao(min)}`}
                     onClick={() => {
                       const ate = new Date(Date.now() + min * 60_000).toISOString()
                       void agir({ alvo: 'ifood', acao: 'pausar', minutos: min }, `iFood pausado até ${horaCurta(ate)}`)
@@ -172,21 +179,21 @@ function BlocoLoja({ loja, unica, notify, aoMudar }: {
             </Canal>
           )}
 
-          {!food99?.conectada ? <Canal nome="99Food" situacao="Não conectado nesta loja" /> : food99.pausada ? (
-            <Canal nome="99Food" situacao={food99.subStatus === 3 ? 'Fechado à mão' : 'Pausado'} parado>
-              <Botao variante="primario" disabled={ocupado} aria-label="Retomar 99Food" onClick={() => void agir({ alvo: '99food', acao: 'retomar' }, '99Food retomado')}>Voltar a receber</Botao>
+          {!food99?.conectada ? <Canal nome="99Food" situacao="Não conectada nesta loja" /> : food99.pausada ? (
+            <Canal nome="99Food" situacao={food99.subStatus === 3 ? 'Fechada à mão' : 'Pausada'} parado>
+              <Botao variante="primario" disabled={ocupado} aria-label="Retomar a 99Food" onClick={() => void agir({ alvo: '99food', acao: 'retomar' }, 'A 99Food voltou a receber pedidos')}>Voltar a receber da 99Food</Botao>
             </Canal>
           ) : (
             <Canal nome="99Food" situacao="Recebendo pedidos">
-              <p className="mb-2">Pausar por</p>
+              <p className="mb-2">Pausar a 99Food por</p>
               <div className={pausas}>
                 {OPCOES_PAUSA_99FOOD.map(opcao => (
                   <Botao
                     key={opcao.value}
                     className="!px-2"
                     disabled={ocupado}
-                    aria-label={`Pausar 99Food: ${opcao.label.toLowerCase()}`}
-                    onClick={() => void agir({ alvo: '99food', acao: 'pausar', pauseTime: opcao.value }, opcao.value === 4 ? '99Food pausado até o fim do dia' : `99Food pausado por ${opcao.label}`)}
+                    aria-label={`Pausar a 99Food: ${opcao.label.toLowerCase()}`}
+                    onClick={() => void agir({ alvo: '99food', acao: 'pausar', pauseTime: opcao.value }, opcao.value === 4 ? '99Food pausada até o fim do dia' : `99Food pausada por ${opcao.label}`)}
                   >
                     {opcao.label}
                   </Botao>
@@ -211,12 +218,14 @@ function Canal({ nome, situacao, parado = false, children }: { nome: string; sit
   )
 }
 
-export function StorePausePanel({ stores, onClose, notify, aoMudarEstado, onAbrirEsgotar }: {
+export function StorePausePanel({ stores, onClose, notify, aoMudarEstado, aoMudarCardapio, onAbrirEsgotar }: {
   stores: Loja[]
   onClose: () => void
   notify: (message: string, tipo?: 'info' | 'erro') => void
   /** Leva para a aba Esgotar: quem abre "pausar" por falta de um item quer esgotar só ele. */
   onAbrirEsgotar?: () => void
+  /** O cardápio próprio foi pausado ou reaberto por aqui: a barra precisa saber já. */
+  aoMudarCardapio?: () => void
   /** Chamado quando muda se há algo pausado/fechado em qualquer loja (cardápio próprio, iFood ou 99Food). */
   aoMudarEstado?: (algoPausado: boolean) => void
 }) {
@@ -240,7 +249,7 @@ export function StorePausePanel({ stores, onClose, notify, aoMudarEstado, onAbri
         </div>
       )}
       {stores.map(loja => (
-        <BlocoLoja key={loja.id} loja={loja} unica={stores.length === 1} notify={notify} aoMudar={registrar} />
+        <BlocoLoja key={loja.id} loja={loja} unica={stores.length === 1} notify={notify} aoMudar={registrar} aoMudarCardapio={aoMudarCardapio} />
       ))}
     </Folha>
   )
