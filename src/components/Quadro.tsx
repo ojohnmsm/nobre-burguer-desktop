@@ -92,8 +92,12 @@ function Nada({ children }: { children: ReactNode }) {
   return <p className="text-base text-grafite-medio">{children}</p>
 }
 
-/** Rola por dentro só quando o quadro está deitado; em pé, a página inteira rola. */
-const ROLAVEL = 'lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:-mr-2.5 lg:pr-2.5'
+/**
+ * Rola por dentro só quando o quadro está deitado; em pé, a página inteira rola.
+ * A barra (10 px, index.css) mora no vão entre as colunas, com ou sem rolagem:
+ * assim o cartão tem sempre a largura do título.
+ */
+const ROLAVEL = 'lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:-mr-2.5 lg:[scrollbar-gutter:stable]'
 
 /** Folga no fim do que rola: o último cartão passa por cima do rodapé "Mais 3 abaixo". */
 const FIM = 'lg:pb-4'
